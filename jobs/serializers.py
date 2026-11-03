@@ -112,6 +112,12 @@ class DutySerializer(serializers.Serializer):
     on = serializers.BooleanField()
 
 
+class WorkScheduleSerializer(serializers.Serializer):
+    on = serializers.BooleanField()
+    time = serializers.TimeField(input_formats=["%H:%M"])
+    days = serializers.ListField(child=serializers.IntegerField(min_value=0, max_value=6), max_length=7)
+
+
 class SentSerializer(serializers.Serializer):
     user_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), min_length=1, max_length=200)
 

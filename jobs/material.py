@@ -21,7 +21,7 @@ SUPPLIERS_MAX = 200
 PURCHASE_ITEMS_MAX = 100
 # A received purchase stays on the screen this long, then only its orders remember it.
 RECEIVED_VISIBLE = timedelta(days=14)
-SOURCE_SAID = {JobItem.UNCHECKED: "not checked", JobItem.STOCK: "in stock", JobItem.SUPPLIER: "from a supplier"}
+SOURCE_SAID = {JobItem.UNCHECKED: "not checked", JobItem.STOCK: "in stock", JobItem.SUPPLIER: "on order"}
 
 
 def allowed(user):

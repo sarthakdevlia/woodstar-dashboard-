@@ -44,21 +44,52 @@ purchases stay on the screen for two weeks. Stock counts are not kept: "in stock
 
 ## WhatsApp
 
-With the shop's own number connected (see the environment variables below), three things go from
+With the shop's own number connected (see the environment variables below), four things go from
 that number through SD Ventures' Gupshup partner account — and nothing else, ever:
 
 - **A thank-you**, by itself, the moment an order is saved.
 - **An order update**, only when someone presses the WhatsApp button on an order.
+- **Each worker's work for the day**, by itself, at the time and on the days the owner sets on
+  *Today's team* — only to a worker with orders waiting at their step. See *Automatic morning
+  messages* below.
 - **A reply** to any customer who messages the number: the step their order has reached, found by
   their phone number. The owner switches this on once, under *WhatsApp messages*.
 
-The first two reach people who have not written first, so WhatsApp has to approve each wording, per
+The first three reach people who have not written first, so WhatsApp has to approve each wording, per
 language, as a template. The owner submits them under *WhatsApp messages*, which shows where each
 approval stands; a changed wording is a new template, and the approved one keeps going out until the
 new one is approved. Every send, and every failure, is written to the order's audit trail.
 
 Without the number connected, the buttons open WhatsApp on the user's own phone with the message
-written, and no thank-you is sent. The worker's daily message always works that way.
+written, and no thank-you is sent. The *Send to … on WhatsApp* button on *Today's team* always works
+that way, as a backup to the automatic message.
+
+### Automatic morning messages
+
+The owner switches it on in *Today's team*: a time (6:00 to 12:00) and the days it goes. At that
+time each worker on duty is sent their steps and the orders waiting at them, in their language, from
+the shop's number — once a day. Nothing goes to a worker with nothing waiting, nor to one without a
+WhatsApp number (the card says so). A duty changed after the message went does not send a second one;
+use the manual button for that. *Today's team* shows what happened for each worker.
+
+Before the first one can go, the owner submits *Worker's daily work* under *WhatsApp messages* for
+WhatsApp's approval (usually a day). A blank cannot hold a line break, so the orders are one line,
+"WS-1002 Rajiv Sharma; WS-1005 …", cut at eight with "and N more".
+
+**It needs a Render Cron Job**, because the web service sleeps on the free plan and cannot keep time:
+
+1. Render → **New** → **Cron Job** → this repo, branch `main`.
+2. Name `woodstar-daily-work`, same region as the web service, runtime **Python 3**.
+3. Build command: `pip install -r requirements.txt`
+4. Command: `python manage.py send_daily_work`
+5. Schedule: `*/15 * * * *` (every 15 minutes — it does nothing until the owner's time, which is
+   read in India time whatever the schedule's time zone is).
+6. Environment: the same values as the web service for `DATABASE_URL`, `DJANGO_SECRET_KEY`,
+   `PYTHON_VERSION`, `WHATSAPP_APP_ID`, `GUPSHUP_UNIVERSAL_TOKEN`, and `WHATSAPP_PARTNER_EMAIL` /
+   `WHATSAPP_PARTNER_SECRET`. When the token or the client secret is replaced, replace it here too.
+
+Its log lists, for each run, every worker and what happened — or why nothing did ("not time yet",
+"switched off", "WhatsApp has not approved the work message yet").
 
 Each message is charged by WhatsApp and Gupshup. Replies to people who write in are spaced out (one a
 minute per phone; "no order found" at most twice a day) so a chatty number cannot run up a bill.

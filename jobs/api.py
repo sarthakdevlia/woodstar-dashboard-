@@ -16,7 +16,7 @@ from .responses import fail, ok
 from .serializers import (
     DutySerializer, JobCreateSerializer, JobUpdateSerializer, MessageSerializer, PurchaseSerializer, ReplySerializer,
     SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
-    WordingSerializer, job_to_dict, me_to_dict, staff_to_dict, worker_to_dict,
+    WordingSerializer, WorkScheduleSerializer, job_to_dict, me_to_dict, staff_to_dict, worker_to_dict,
 )
 from .stages import STAGE_KEYS, WORKER
 
@@ -38,15 +38,24 @@ def _job_detail(request, number):
 
 
 def _team():
-    """Who is on the team today, their duties, and who has been sent their work."""
+    """Who is on the team today, their duties, who has been sent their work, and when the
+    morning message goes by itself."""
     day = services.today()
     roster = services.roster_for(day)
     sent = services.sent_for(day)
+    plan = services.work_schedule()
     workers = User.objects.filter(role=WORKER, is_active=True)[:STAFF_MAX]
     return {
         "workers": [worker_to_dict(w) for w in workers],
         "roster": {str(uid): steps for uid, steps in roster.items()},
         "sent": {str(uid): {"at": timezone.localtime(at).isoformat()} for uid, at in sent.items()},
+        "auto": {
+            "on": plan.on, "time": plan.send_at.strftime("%H:%M"), "days": [int(d) for d in plan.days],
+            "approved": bool(whatsapp.approved_row("work", "en") or whatsapp.approved_row("work", "hi")),
+            "today": {str(row.user_id): {"status": row.status, "detail": row.detail,
+                                         "at": timezone.localtime(row.at).isoformat()}
+                      for row in services.daily_work_for(day).values()},
+        },
     }
 
 
@@ -155,6 +164,13 @@ def roster(request):
     data = _validated(DutySerializer, request.data)
     services.set_duty(request.user, data["user_id"], data["stage"], data["on"])
     return ok(_team())
+
+
+@api_view(["PUT"])
+def roster_auto(request):
+    data = _validated(WorkScheduleSerializer, request.data)
+    services.save_work_schedule(request.user, data["on"], data["time"], data["days"])
+    return ok(_team(), "Saved.")
 
 
 @api_view(["POST"])

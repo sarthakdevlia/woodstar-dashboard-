@@ -1,11 +1,12 @@
 """WhatsApp from the shop's own number.
 
-Three things happen here, and nothing else is ever sent:
+Four things happen here, and nothing else is ever sent:
 - a thank-you goes to the customer by itself when their order is saved;
 - an order update goes when someone presses the WhatsApp button on an order;
+- each worker is sent their work for the day by itself, if the owner switched that on;
 - a customer who writes to the number is told where their order has reached.
 
-The first two reach people who have not written first, which WhatsApp only allows for a
+The first three reach people who have not written first, which WhatsApp only allows for a
 wording it approved in advance (a "template"), per language. This module turns the shop's
 wording into a template, submits it, tracks its approval, and sends with it. The reply to an
 incoming message needs no approval: the customer has just written.
@@ -20,23 +21,34 @@ from django.conf import settings
 from django.utils import timezone
 
 from .catalog import SHOP, TEMPLATE_DEFAULTS
-from .models import AuditEntry, IncomingLink, IncomingMessage, Job, WhatsAppTemplate
+from . import services
+from .models import AuditEntry, DailyWork, IncomingLink, IncomingMessage, Job, WhatsAppTemplate, WorkSent
 from .services import Denied, check_wording, wordings
 from .stages import STAGE_KEYS, STAGES
 from .whatsapp_client import WEBHOOK_SECRET_HEADER, WhatsAppClient, WhatsAppSendError
 
 log = logging.getLogger(__name__)
 
-# The messages sent through the API, and so needing approval. ("work" only fills a link.)
-TEMPLATE_KEYS = ("thanks", "update")
+# The messages sent through the API, and so needing approval.
+TEMPLATE_KEYS = ("thanks", "update", "work")
 LANGS = ("en", "hi")
 BLANK = re.compile(r"\{(\w+)\}")
 # What WhatsApp's reviewer sees in place of each blank.
 SAMPLE = {
-    "en": {"name": "Ramesh Gupta", "order": "WS-1043", "status": "Material received", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"]},
-    "hi": {"name": "रमेश गुप्ता", "order": "WS-1043", "status": "माल गोदाम में आ गया", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"]},
+    "en": {"name": "Ramesh Gupta", "order": "WS-1043", "status": "Material received", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"],
+           "date": "4 November", "duty": "Deliver and get it signed",
+           "orders": "WS-1045 Priya Agarwal; WS-1046 Suresh Kumawat"},
+    "hi": {"name": "रमेश गुप्ता", "order": "WS-1043", "status": "माल गोदाम में आ गया", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"],
+           "date": "4 नवंबर", "duty": "डिलीवरी देना और साइन लेना",
+           "orders": "WS-1045 प्रिया अग्रवाल; WS-1046 सुरेश कुमावत"},
 }
-WHAT = {"thanks": "the thank-you message", "update": "an order update"}
+WHAT = {"thanks": "the thank-you message", "update": "an order update", "work": "the daily work message"}
+
+# The morning message: a worker sees at most this many orders by number, then "and N more".
+WORK_LIST_MAX = 8
+# A failed send is tried again on the next run, up to this many times in the day.
+WORK_TRIES = 3
+MONTHS_HI = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"]
 # A provider status → ours. Anything unknown is treated as still pending, never guessed approved.
 _STATUS = {s: WhatsAppTemplate.REJECTED for s in ("REJECTED", "FAILED", "DISABLED", "DEACTIVATED", "PAUSED")}
 _STATUS["APPROVED"] = WhatsAppTemplate.APPROVED
@@ -256,6 +268,88 @@ def send_thanks(job):
         log.exception("Thank-you for %s failed", job.code)
         return False, "Something went wrong while sending."
     return True, ""
+
+
+# ---------------------------------------------------------------- each worker's work, every morning
+
+def work_values(worker, steps, jobs, day):
+    """The blanks of one worker's morning message, as the page's Today's team shows it."""
+    hindi = worker.lang == "hi"
+    by_key = {s["key"]: s for s in STAGES}
+    duty = (" और " if hindi else " and ").join(by_key[k]["dutyHi" if hindi else "duty"] for k in steps)
+    listed = "; ".join(f"{job.code} {job.customer_name}" for job in jobs[:WORK_LIST_MAX])
+    more = len(jobs) - WORK_LIST_MAX
+    if more > 0:
+        listed += f" और {more} और" if hindi else f" and {more} more"
+    date = f"{day.day} {MONTHS_HI[day.month - 1]}" if hindi else f"{day.day} {day:%B}"
+    return {"name": worker.name, "date": date, "duty": duty, "orders": listed, "shop": SHOP["name"]}
+
+
+def due_now(now=None):
+    """`(True, "")` when the owner's chosen time on a chosen day has come, else `(False, why)`."""
+    now = timezone.localtime(now or timezone.now())
+    plan = services.work_schedule()
+    if not plan.on:
+        return False, "switched off"
+    if str(now.weekday()) not in plan.days:
+        return False, "not one of the chosen days"
+    if now.time() < plan.send_at:
+        return False, "not time yet"
+    return True, ""
+
+
+def send_daily_work(now=None):
+    """Send each worker today's work from the shop's number, once, at or after the owner's
+    chosen time. Run every few minutes by `manage.py send_daily_work`; running it again does
+    nothing for a worker already handled today, except retry a failed send.
+
+    A worker gets a message only when orders are waiting at their step: a message saying
+    there is nothing to do costs the same as one that helps. Returns `[(name, status)]`."""
+    now = timezone.localtime(now or timezone.now())
+    due, why = due_now(now)
+    if not due:
+        return [("—", why)]
+    if not ready():
+        return [("—", "WhatsApp sending is not set up yet.")]
+    if approved_row("work", "en") is None and approved_row("work", "hi") is None:
+        refresh()  # it may have been approved since anyone last looked
+        if approved_row("work", "en") is None and approved_row("work", "hi") is None:
+            return [("—", "WhatsApp has not approved the work message yet.")]
+    day = now.date()
+    roster, handled = services.roster_for(day), services.daily_work_for(day)
+    results = []
+    for worker in services.workers().order_by("name"):
+        record = handled.get(worker.id)
+        retry = record is not None and (record.status == DailyWork.NO_PHONE
+                                         or (record.status == DailyWork.FAILED and record.attempts < WORK_TRIES))
+        if record is not None and not retry:
+            continue
+        status, detail = _send_work(worker, roster.get(worker.id, []), day)
+        DailyWork.objects.update_or_create(day=day, user=worker, defaults={
+            "status": status, "detail": detail[:300], "at": timezone.now(),
+            "attempts": (record.attempts if record else 0) + (status == DailyWork.FAILED)})
+        results.append((worker.name, status))
+    return results
+
+
+def _send_work(worker, steps, day):
+    if not steps:
+        return DailyWork.NO_DUTY, ""
+    jobs = services.waiting_at(steps)
+    if not jobs:
+        return DailyWork.NOTHING, ""
+    if not worker.phone:
+        return DailyWork.NO_PHONE, ""
+    row = approved_row("work", worker.lang)
+    values = work_values(worker, steps, jobs, day)
+    try:
+        client().send_template(settings.WHATSAPP_APP_ID, "91" + worker.phone, row.element_name, row.lang,
+                               [_param(values[name]) for name in row.params.split(",") if name])
+    except WhatsAppSendError as exc:
+        log.warning("Daily work for %s not sent: %s", worker.name, exc)
+        return DailyWork.FAILED, str(exc)
+    WorkSent.objects.update_or_create(day=day, user=worker, defaults={"sent_by": None, "sent_at": timezone.now()})
+    return DailyWork.SENT, f"{len(jobs)} order{'' if len(jobs) == 1 else 's'}"
 
 
 # ---------------------------------------------------------------- customers who write in

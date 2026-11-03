@@ -5,10 +5,12 @@ import re
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from .catalog import CATEGORY_BY_KEY, TEMPLATE_DEFAULTS
-from .models import AuditEntry, Duty, Job, JobItem, MessageWording, RosterDay, StageTick, WorkSent
+from .models import (AuditEntry, DailyWork, Duty, Job, JobItem, MessageWording, RosterDay, StageTick, WorkSchedule,
+                     WorkSent)
 from .permissions import check_create, check_tick
 from .stages import STAGE_KEYS, STAGE_LABELS, WORKER
 
@@ -104,6 +106,48 @@ def mark_work_sent(actor, user_ids):
 
 def sent_for(day):
     return {s.user_id: s.sent_at for s in WorkSent.objects.filter(day=day)}
+
+
+def workers():
+    return _workers()
+
+
+def waiting_at(steps):
+    """Orders whose next step is one of `steps`, oldest first: what a worker on those steps
+    has to do. The same rule as the page's "Orders waiting for" list on Today's team."""
+    steps = [s for s in steps if s != STAGE_KEYS[0]]  # taking orders has no queue to work through
+    if not steps:
+        return []
+    delivered = StageTick.objects.filter(job=OuterRef("pk"), stage=STAGE_KEYS[-1])
+    waiting = []
+    for job in Job.objects.exclude(Exists(delivered)).prefetch_related("ticks").order_by("number"):
+        done = {t.stage for t in job.ticks.all()}
+        following = next((k for k in STAGE_KEYS if k not in done), None)
+        if following in steps:
+            waiting.append(job)
+    return waiting
+
+
+# ---------------------------------------------------------------- the automatic morning message
+
+def work_schedule():
+    return WorkSchedule.objects.first() or WorkSchedule()
+
+
+@transaction.atomic
+def save_work_schedule(actor, on, send_at, days):
+    _require_owner(actor, "set when the work messages go")
+    days = "".join(sorted({str(d) for d in days}))
+    if on and not days:
+        raise Denied("Pick at least one day.")
+    plan = WorkSchedule.objects.select_for_update().first() or WorkSchedule()
+    plan.on, plan.send_at, plan.days, plan.updated_by = on, send_at, days, actor
+    plan.save()
+    return plan
+
+
+def daily_work_for(day):
+    return {row.user_id: row for row in DailyWork.objects.filter(day=day)}
 
 
 # ---------------------------------------------------------------- orders

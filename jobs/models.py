@@ -1,4 +1,5 @@
 import secrets
+from datetime import time
 
 from django.conf import settings
 from django.db import models
@@ -91,7 +92,7 @@ class Purchase(models.Model):
 class JobItem(models.Model):
     # Where the item comes from: not decided yet, already in the godown, or bought from a supplier.
     UNCHECKED, STOCK, SUPPLIER = "", "stock", "supplier"
-    SOURCE_CHOICES = [(UNCHECKED, "Not checked"), (STOCK, "In stock"), (SUPPLIER, "From a supplier")]
+    SOURCE_CHOICES = [(UNCHECKED, "Not checked"), (STOCK, "In stock"), (SUPPLIER, "On order")]
 
     job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="items")
     category = models.CharField(max_length=20, choices=[(c["key"], c["label"]) for c in CATEGORIES])
@@ -180,6 +181,40 @@ class WorkSent(models.Model):
     class Meta:
         db_table = "work_sent"
         constraints = [models.UniqueConstraint(fields=["day", "user"], name="one_work_message_per_worker_day")]
+
+
+class WorkSchedule(models.Model):
+    """When each worker's work goes to them by itself, from the shop's number. One row; the
+    owner sets it on Today's team. `days` holds the weekdays as digits, Monday = 0."""
+
+    on = models.BooleanField(default=False)
+    send_at = models.TimeField(default=time(9, 0))
+    days = models.CharField(max_length=7, default="012345")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "work_schedule"
+
+
+class DailyWork(models.Model):
+    """What the automatic morning message did for one worker on one day. Its row is what
+    stops a second message the same day, whatever the duties do after it went."""
+
+    SENT, NOTHING, NO_DUTY, NO_PHONE, FAILED = "sent", "nothing", "no_duty", "no_phone", "failed"
+    STATUS_CHOICES = [(SENT, "Sent"), (NOTHING, "Nothing waiting"), (NO_DUTY, "No duty"),
+                      (NO_PHONE, "No WhatsApp number"), (FAILED, "Could not send")]
+
+    day = models.DateField(db_index=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES)
+    detail = models.CharField(max_length=300, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "daily_work"
+        constraints = [models.UniqueConstraint(fields=["day", "user"], name="one_daily_work_per_worker_day")]
 
 
 class MessageWording(models.Model):

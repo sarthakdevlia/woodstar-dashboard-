@@ -40,7 +40,7 @@ function firstError(err){
   const walk = v => typeof v === 'string' ? v : Array.isArray(v) ? v.map(walk).find(Boolean) : v && typeof v === 'object' ? Object.values(v).map(walk).find(Boolean) : '';
   return (err.errors && walk(err.errors)) || err.message;
 }
-function takeTeam(t){ DB.workers = t.workers; DB.roster = t.roster; DB.sent = t.sent; ME.duties = ME.is_owner ? STAGES.map(s => s.key) : (t.roster[ME.id] || []); }
+function takeTeam(t){ DB.workers = t.workers; DB.roster = t.roster; DB.sent = t.sent; DB.auto = t.auto; ME.duties = ME.is_owner ? STAGES.map(s => s.key) : (t.roster[ME.id] || []); }
 function takeJob(j){ const i = DB.jobs.findIndex(x => x.no === j.no); if (i < 0) DB.jobs.unshift(j); else DB.jobs[i] = j; state.detail = j; }
 async function refresh(quiet){
   try {
@@ -396,7 +396,7 @@ async function createJob(btn){
 
 /* ---- material: what is in the godown, what is bought from suppliers, and those purchases.
    Ticking "Material ordered" / "Material received" on an order stays the staff's own job. */
-const SOURCES = [['', 'Not checked'], ['stock', 'In stock'], ['supplier', 'From supplier']];
+const SOURCES = [['', 'Not checked'], ['stock', 'In stock'], ['supplier', 'On order']];
 const materialAllowed = () => !!(DB.material && DB.material.allowed);
 const openJobs = () => DB.jobs.filter(j => !j.stages.delivered);
 function itemLine(i){
@@ -406,12 +406,12 @@ function itemLine(i){
 function itemState(i){
   const p = i.purchase;
   if (p) return p.status === 'received' ? ['ok', `Received · ${p.code}`] : ['info', `Ordered · ${p.supplier}${p.expected ? ', due ' + shortDate(p.expected) : ''}`];
-  return i.source === 'stock' ? ['ok', 'In stock'] : i.source === 'supplier' ? ['warn', 'To order'] : ['', 'Not checked'];
+  return i.source === 'stock' ? ['ok', 'In stock'] : i.source === 'supplier' ? ['warn', 'On order'] : ['', 'Not checked'];
 }
 function materialSummary(j){
   const n = {stock:0, received:0, ordered:0, order:0, unchecked:0};
   j.items.forEach(i => n[i.purchase ? i.purchase.status : i.source === 'stock' ? 'stock' : i.source === 'supplier' ? 'order' : 'unchecked']++);
-  return [[n.stock, 'in stock'], [n.received, 'received'], [n.ordered, 'ordered'], [n.order, 'to order'], [n.unchecked, 'not checked']]
+  return [[n.stock, 'in stock'], [n.received, 'received'], [n.ordered, 'ordered'], [n.order, 'on order'], [n.unchecked, 'not checked']]
     .filter(([c]) => c).map(([c, t]) => `${c} ${t}`).join(' · ');
 }
 /* the purchase as the supplier reads it: no customer names, only what to send */
@@ -442,14 +442,14 @@ function viewMaterial(){
   const toOrder = jobs.filter(j => j.items.some(i => !i.purchase && i.source === 'supplier'));
   const ordered = M.purchases.filter(p => p.status === 'ordered'), received = M.purchases.filter(p => p.status === 'received');
   const count = list => list.length ? ` <span class="pill">${list.length}</span>` : '';
-  const tabs = [['check', 'Check stock', count(unchecked)], ['order', 'To order', count(toOrder)], ['ordered', 'Ordered', count(ordered)], ['received', 'Received', ''], ['suppliers', 'Suppliers', '']];
+  const tabs = [['check', 'Check stock', count(unchecked)], ['order', 'On order', count(toOrder)], ['ordered', 'Ordered', count(ordered)], ['received', 'Received', ''], ['suppliers', 'Suppliers', '']];
   let body;
-  if (state.matTab === 'check') body = `<p class="sub">Items nobody has checked yet. Mark each one in stock, or to be bought from a supplier.</p>
-    ${unchecked.map(j => `<div class="card sec" style="margin-top:12px">${jobHead(j)}<ul class="worklist">${j.items.filter(i => !i.purchase && !i.source).map(i => `<li><span>${esc(itemLine(i))}</span><span class="srcbtns"><button class="btn btn--sm" data-src="${i.id}:stock">In stock</button><button class="btn btn--sm" data-src="${i.id}:supplier">From supplier</button></span></li>`).join('')}</ul></div>`).join('')
+  if (state.matTab === 'check') body = `<p class="sub">Items nobody has checked yet. Mark each one in stock, or on order from a supplier.</p>
+    ${unchecked.map(j => `<div class="card sec" style="margin-top:12px">${jobHead(j)}<ul class="worklist">${j.items.filter(i => !i.purchase && !i.source).map(i => `<li><span>${esc(itemLine(i))}</span><span class="srcbtns"><button class="btn btn--sm" data-src="${i.id}:stock">In stock</button><button class="btn btn--sm" data-src="${i.id}:supplier">On order</button></span></li>`).join('')}</ul></div>`).join('')
       || emptyCard('Everything is checked.')}`;
   else if (state.matTab === 'order') body = `<p class="sub">Items to buy, by customer order. Tick the ones going to one supplier, then place the purchase.</p>
     ${toOrder.map(j => `<div class="card sec" style="margin-top:12px">${jobHead(j)}<ul class="worklist">${j.items.filter(i => !i.purchase && i.source === 'supplier').map(i => `<li><label class="pick"><input type="checkbox" data-pick="${i.id}" ${state.picked[i.id] ? 'checked' : ''}> ${esc(itemLine(i))}</label><button class="btn btn--sm btn--ghost" data-src="${i.id}:stock">In stock after all</button></li>`).join('')}</ul></div>`).join('')
-      || emptyCard('Nothing to order.', 'Items marked "From supplier" appear here until they are on a purchase.')}
+      || emptyCard('Nothing to order.', 'Items marked "On order" appear here until they are on a purchase.')}
     ${toOrder.length ? `<div class="card sec" style="margin-top:14px"><b>Place a purchase</b>
       ${M.suppliers.length ? `<div class="form" style="grid-template-columns:repeat(3,1fr);margin-top:12px">
         <label class="f">Supplier<select id="po-supplier">${M.suppliers.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label>
@@ -479,13 +479,42 @@ async function materialCall(method, path, body, done){
 }
 
 /* ---- today's team: who does what today, and the message each one gets */
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];       // Monday = 0, as the server counts
+const AUTO_TIMES = Array.from({length:13}, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+const AUTO_SAID = {sent:['ok', 'Sent by itself'], nothing:['', 'Nothing waiting · no message'], no_duty:['', 'No duty today · no message'],
+  no_phone:['warn', 'No WhatsApp number · not sent'], failed:['bad', 'Could not send']};
+function autoCard(){
+  const a = DB.auto; if (!a) return '';
+  const problem = !waReady() ? "WoodStar's WhatsApp number is not connected to this dashboard yet."
+    : !a.approved ? 'WhatsApp has not approved the "Worker\'s daily work" message yet. Submit it under WhatsApp messages; approval usually takes a day.' : '';
+  const days = a.days.map(d => WEEKDAYS[d]).join(', ');
+  return `<div class="card sec" style="margin-top:14px">
+    <div class="row between"><div><b>Send each worker their work by itself</b><div class="muted" style="font-size:12.5px">Every chosen morning, from WoodStar's WhatsApp number. Only workers with orders waiting at their step get a message.</div></div>
+      <button class="btn btn--sm ${a.on ? 'btn--dark' : ''}" data-autoon>${a.on ? 'On' : 'Off'}</button></div>
+    <div class="row" style="margin-top:12px;gap:10px;flex-wrap:wrap;align-items:center">
+      <label class="f" style="margin:0">Time<select data-autotime>${AUTO_TIMES.map(t => `<option ${t === a.time ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <div class="duties" style="margin:0">${WEEKDAYS.map((w, i) => `<button class="duty ${a.days.includes(i) ? 'on' : ''}" data-autoday="${i}">${w}</button>`).join('')}</div></div>
+    ${problem ? `<p class="note" style="margin:12px 0 0;background:var(--warn-bg);border-color:#f3d7a6;color:#7a4a00">${problem}</p>`
+      : `<p class="muted" style="margin:10px 0 0;font-size:12.5px">${a.on ? `Goes at ${a.time} on ${days || 'no day'}. Change a duty before then and the message follows it.` : 'Off: nothing is sent by itself.'}</p>`}
+  </div>`;
+}
+const autoLine = w => {
+  const r = DB.auto && DB.auto.today[w.id]; if (!r) return '';
+  const [cls, said] = AUTO_SAID[r.status] || ['', r.status];
+  return `<div class="muted" style="font-size:12.5px;margin-top:6px"><span class="pill ${cls}">${said}${r.status === 'sent' ? ' ' + when(r.at).replace('Today, ', '') : ''}</span>${r.status === 'failed' && r.detail ? ' ' + esc(r.detail) : ''}</div>`;
+};
+async function saveAuto(change){
+  const a = Object.assign({}, DB.auto, change);
+  try { takeTeam(await api('PUT', 'roster/auto/', {on:a.on, time:a.time, days:a.days})); render(); }
+  catch (err) { toast(firstError(err), true); }
+}
 function viewTeam(){
   const uncovered = STAGES.filter(s => !onDuty(s.key).length);
   const cards = DB.workers.map(w => {
     const d = duties(w.id), work = waitingFor(d.filter(k => k !== 'received')), s = DB.sent[w.id];
     return `<div class="card sec wk">
       <div class="wk__head"><div><div class="wk__name">${esc(w.name)}</div><div class="muted">${w.phone ? phoneFmt(w.phone) : 'no WhatsApp number'} · ${w.lang === 'hi' ? 'Hindi' : 'English'}</div></div>
-        ${s ? `<span class="pill ok">Sent ${when(s.at).replace('Today, ', '')}</span>` : '<span class="pill warn">Not sent yet</span>'}</div>
+        ${s ? `<span class="pill ok">Sent ${when(s.at).replace('Today, ', '')}</span>` : '<span class="pill warn">Not sent yet</span>'}</div>${autoLine(w)}
       <span class="tag" style="margin-top:12px">Duty today</span>
       <div class="duties">${STAGES.map(st => `<button class="duty ${d.includes(st.key) ? 'on' : ''}" data-duty="${w.id}:${st.key}" ${isOwner() ? '' : 'disabled'}>${esc(st.label)}</button>`).join('')}</div>
       <span class="tag" style="margin-top:14px">Orders waiting for ${esc(w.name)} (${work.length})</span>
@@ -497,7 +526,7 @@ function viewTeam(){
   return `<div class="row between"><div><h1 class="h1">Today's team</h1><p class="sub">${dayLabel(new Date())} · ${DB.workers.length} worker${DB.workers.length === 1 ? '' : 's'}. ${isOwner() ? 'Tap a duty to give it or take it away; each worker ticks only the steps of their duty. Tomorrow starts with today\'s duties.' : 'Your duty for today is set by the owner.'}</p></div>
     ${isOwner() ? '<button class="btn" data-view="staff">Staff &amp; logins</button>' : ''}</div>
   ${DB.workers.length && uncovered.length ? `<p class="note" style="margin:14px 0 0;background:var(--warn-bg);border-color:#f3d7a6;color:#7a4a00"><b>Nobody is on ${uncovered.map(s => s.label).join(', ')} today.</b> Orders waiting for ${uncovered.length === 1 ? 'that step' : 'those steps'} can only be ticked by the owner.</p>` : ''}
-  ${isOwner() ? '<p class="note" style="margin:14px 0 0">"Send" opens WhatsApp with the message ready, one worker at a time. Messages that go out by themselves every morning need WoodStar\'s own WhatsApp Business number connected.</p>' : ''}
+  ${isOwner() ? autoCard() + '<p class="note" style="margin:14px 0 0">"Send to … on WhatsApp" opens WhatsApp on this phone with the message ready, one worker at a time — for a day the automatic message is off, or to send again after changing a duty.</p>' : ''}
   ${DB.workers.length ? `<div class="team">${cards}</div>` : `<div class="card sec" style="margin-top:16px"><b>No workers yet.</b><p class="sub">${isOwner() ? 'Add each worker under Staff &amp; logins; they then appear here to be given a duty.' : ''}</p></div>`}`;
 }
 
@@ -517,7 +546,7 @@ function checkWording(key, text){
 }
 const tplSample = () => ({name:'Ramesh', date:new Date().toLocaleDateString('en-IN', {day:'numeric', month:'long'}), duty:'Order material from suppliers', orders:'WS-1045 Priya Agarwal; WS-1046 Suresh Kumawat', shop:SHOP.name,
   order:'WS-1043', status:'Material received', link:location.origin + '/t/…'});
-const SENT_BY_NUMBER = ['thanks', 'update'];             // these go from the shop's number, so WhatsApp must approve them
+const SENT_BY_NUMBER = ['thanks', 'update', 'work'];             // these go from the shop's number, so WhatsApp must approve them
 const APPROVAL = {not_submitted:['warn', 'Not sent for approval'], pending:['info', "Waiting for WhatsApp's approval"], approved:['ok', 'Approved by WhatsApp'],
   rejected:['bad', 'Rejected by WhatsApp'], failed:['bad', 'Could not be submitted']};
 function viewMessages(){
@@ -632,20 +661,23 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.dataset.pick) { state.picked[e.target.dataset.pick] = e.target.checked; return; }
+  if ('autotime' in e.target.dataset) { saveAuto({time:e.target.value}); return; }
   const s = e.target.dataset.staff; if (!s) return;
   const [id, field] = s.split(':'), value = e.target.value.trim();
   if (field === 'phone' && value && !/^[6-9]\d{9}$/.test(value)) { toast('Enter a 10-digit mobile number.', true); return; }
   patchStaff(+id, {[field]:value});
 });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave]');
+  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday]');
   if (!t) return;
   const d = t.dataset;
   if (d.view) { e.preventDefault(); readDraft(); return go(d.view); }
+  if ('autoon' in d) return saveAuto({on:!DB.auto.on});
+  if (d.autoday) { const n = +d.autoday, days = DB.auto.days.includes(n) ? DB.auto.days.filter(x => x !== n) : [...DB.auto.days, n].sort(); return saveAuto({days}); }
   if (d.mattab) { e.preventDefault(); state.matTab = d.mattab; state.placed = null; return render(); }
   if (d.src) {
     const [id, source] = d.src.split(':'); t.disabled = true;
-    await materialCall('PUT', `items/${id}/source/`, {source}, source === 'stock' ? 'Marked in stock.' : 'Marked to order from a supplier.');
+    await materialCall('PUT', `items/${id}/source/`, {source}, source === 'stock' ? 'Marked in stock.' : 'Marked on order.');
     return render();
   }
   if ('place' in d) {
@@ -661,7 +693,7 @@ document.addEventListener('click', async e => {
     t.disabled = true; await materialCall('POST', `purchases/${d.recv}/received/`, undefined, 'Marked received.'); return render();
   }
   if (d.cancelpo) {
-    if (!confirm('Cancel this purchase? Its items go back on the To order list.')) return;
+    if (!confirm('Cancel this purchase? Its items go back on the On order list.')) return;
     t.disabled = true; await materialCall('DELETE', `purchases/${d.cancelpo}/`, undefined, 'Purchase cancelled.'); return render();
   }
   if ('supadd' in d || d.supsave) {

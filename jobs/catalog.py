@@ -37,9 +37,9 @@ SHOP = {
 }
 
 # WhatsApp wording. `blanks` are the {names} a wording may use; `required` must appear.
-# "work" only fills the WhatsApp link on Today's team. "thanks" and "update" are sent from the
-# shop's own number, to people who have not written first, so WhatsApp must approve each as a
-# template (jobs/whatsapp.py); services.check_wording applies WhatsApp's rules before that.
+# All three are sent from the shop's own number to people who have not written first, so
+# WhatsApp must approve each as a template (jobs/whatsapp.py); services.check_wording applies
+# WhatsApp's rules before that. "work" also fills the manual WhatsApp link on Today's team.
 TEMPLATE_DEFAULTS = {
     "work": {
         "title": "Worker's daily work", "to": "Each worker, every morning",

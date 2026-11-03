@@ -17,6 +17,7 @@ api_v1 = [
     path("purchases/<int:purchase_id>/received/", api.purchase_received),
     path("roster/", api.roster),
     path("roster/sent/", api.roster_sent),
+    path("roster/auto/", api.roster_auto),
     path("templates/<str:key>/<str:lang>/", api.template),
     path("whatsapp/templates/<str:key>/<str:lang>/submit/", api.whatsapp_submit),
     path("whatsapp/refresh/", api.whatsapp_refresh),
