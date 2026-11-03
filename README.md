@@ -27,6 +27,10 @@ Django app with staff logins. Built on the same pattern as the Delta Designs wor
 - Only the owner undoes a step (latest first), sets duties, manages accounts, changes message wording,
   and sees or edits order value and payments. Money is never sent to a worker's browser.
 - Every change to an order is written to its audit trail.
+- Only the owner deletes an order (*Delete order* at the bottom of the order). It is erased for good:
+  items, steps and audit trail go with it, and its items come off any purchase still waiting (an empty
+  one is called off). Its number is kept in `deleted_orders` so no later order reuses it, and the
+  customer's link then says the order is no longer available.
 - Material (*Material ordered* menu, `jobs/material.py`) is handled by the owner and by whoever is on
   *Order received*, *Material ordered* or *Material received* that day. It never ticks an order's steps.
 - Five failed sign-ins lock that username out for 15 minutes.

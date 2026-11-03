@@ -50,6 +50,18 @@ class Job(models.Model):
         return f"{self.code} {self.customer_name}"
 
 
+class DeletedOrder(models.Model):
+    """An order the owner deleted for good. Only its number is kept, so no later order is given
+    a number a customer has already been sent."""
+
+    number = models.PositiveIntegerField(unique=True)
+    deleted_by_name = models.CharField(max_length=80)
+    deleted_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "deleted_orders"
+
+
 class Supplier(models.Model):
     """Someone WoodStar buys from. Kept by name so a purchase still reads after an edit."""
 

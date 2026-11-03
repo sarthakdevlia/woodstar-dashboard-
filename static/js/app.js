@@ -326,7 +326,8 @@ function viewJob(){
         <div class="pay"><label class="f">Order value (₹)<input id="p-amount" inputmode="numeric" value="${esc(j.amount || '')}"></label><label class="f">Received so far (₹)<input id="p-advance" inputmode="numeric" value="${esc(j.advance || '')}"></label><button class="btn btn--sm" data-pay style="margin-bottom:3px">Save</button></div></div>` : ''}
       <div class="sec"><span class="tag">Audit trail</span><ul class="audit">${log ? log.slice().reverse().map(l => `<li><span>${esc(l.txt)}</span><span>${when(l.at)}</span></li>`).join('') : '<li class="muted">Loading…</li>'}</ul></div>
     </div>
-  </div>`;
+  </div>
+  ${isOwner() ? `<div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn btn--sm" data-deljob="${j.no}" style="color:var(--bad);border-color:var(--bad)">Delete order</button></div>` : ''}`;
 }
 
 /* ---- new order */
@@ -668,7 +669,7 @@ document.addEventListener('change', e => {
   patchStaff(+id, {[field]:value});
 });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday]');
+  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob]');
   if (!t) return;
   const d = t.dataset;
   if (d.view) { e.preventDefault(); readDraft(); return go(d.view); }
@@ -714,6 +715,17 @@ document.addEventListener('click', async e => {
   if ('create' in d) return createJob(t);
   if ('clear' in d) { state.draft = null; return render(); }
   if (d.print) return printJob(d.print);
+  if (d.deljob) {
+    const j = currentJob();
+    if (!j || !confirm(`Delete ${j.no} (${j.customer.name}) for good? Its items, steps and history are erased, and the customer's tracking link stops showing it. This cannot be undone.`)) return;
+    t.disabled = true;
+    try {
+      await api('DELETE', `jobs/${j.no.replace(/\D/g, '')}/`);
+      DB.jobs = DB.jobs.filter(x => x.no !== j.no); state.detail = null;
+      toast(`${j.no} deleted.`); go('list'); refresh(true);
+    } catch (err) { t.disabled = false; toast(firstError(err), true); }
+    return;
+  }
   if ('all' in d) { e.preventDefault(); state.all = !state.all; return refresh(); }
   if ('pay' in d) {
     const amount = +$('#p-amount').value || 0, advance = +$('#p-advance').value || 0;

@@ -71,8 +71,10 @@ def app(request):
 def track(request, token):
     """What the customer's link opens: no login, their order only, always the live status."""
     job = Job.objects.prefetch_related("ticks", "items").filter(track_token=token).first()
-    if not job:
-        raise Http404
+    if not job:  # a wrong link, or an order the shop has deleted
+        response = render(request, "track_gone.html", {"shop": SHOP}, status=404)
+        response["Cache-Control"] = "no-store"
+        return response
     ticks = {t.stage: t for t in job.ticks.all()}
     steps, now_found = [], False
     for stage in STAGES:

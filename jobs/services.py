@@ -9,8 +9,8 @@ from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from .catalog import CATEGORY_BY_KEY, TEMPLATE_DEFAULTS
-from .models import (AuditEntry, DailyWork, Duty, Job, JobItem, MessageWording, RosterDay, StageTick, WorkSchedule,
-                     WorkSent)
+from .models import (AuditEntry, DailyWork, DeletedOrder, Duty, Job, JobItem, MessageWording, Purchase, RosterDay,
+                     StageTick, WorkSchedule, WorkSent)
 from .permissions import check_create, check_tick
 from .stages import STAGE_KEYS, STAGE_LABELS, WORKER
 
@@ -161,8 +161,9 @@ def _done(job):
 
 
 def next_job_number():
-    last = Job.objects.order_by("-number").values_list("number", flat=True).first()
-    return max(settings.FIRST_JOB_NUMBER, (last or 0) + 1)
+    last = max(Job.objects.order_by("-number").values_list("number", flat=True).first() or 0,
+               DeletedOrder.objects.order_by("-number").values_list("number", flat=True).first() or 0)
+    return max(settings.FIRST_JOB_NUMBER, last + 1)
 
 
 def _clean_item(raw, position):
@@ -211,6 +212,21 @@ def update_job(user, job_number, fields):
     job.save()
     _audit(job, user, AuditEntry.EDITED, detail=", ".join(c.replace("_", " ") for c in changed))
     return job
+
+
+@transaction.atomic
+def delete_job(user, job_number):
+    """Erase an order for good: its items, steps and history go with it. Items on a purchase
+    still waiting come off it, and a purchase left with nothing on it is called off. Purchases
+    already received are left as they are."""
+    _require_owner(user, "delete an order")
+    job = _locked(job_number)
+    waiting = set(job.items.filter(purchase__status=Purchase.ORDERED).values_list("purchase_id", flat=True))
+    DeletedOrder.objects.create(number=job.number, deleted_by_name=user.name)
+    code = job.code
+    job.delete()
+    Purchase.objects.filter(id__in=waiting, items__isnull=True).delete()
+    return code
 
 
 @transaction.atomic

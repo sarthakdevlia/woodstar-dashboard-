@@ -91,8 +91,10 @@ def jobs(request):
     return ok(detail, f"{job.code} created.", status.HTTP_201_CREATED)
 
 
-@api_view(["GET", "PATCH"])
+@api_view(["GET", "PATCH", "DELETE"])
 def job(request, number):
+    if request.method == "DELETE":
+        return ok({"deleted": services.delete_job(request.user, number)}, f"WS-{number} deleted.")
     if request.method == "PATCH":
         fields = _validated(JobUpdateSerializer, request.data, partial=True)
         services.update_job(request.user, number, fields)
