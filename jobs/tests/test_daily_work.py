@@ -16,11 +16,11 @@ class DailyWorkTests(WhatsAppTestCase):
     owner's chosen time. From setUp: Aman takes orders, Ramesh orders material, Salim (no
     WhatsApp number) receives it — so a new order waits for Ramesh."""
 
-    def plan(self, on=True, at=time(0, 0), days=EVERY_DAY):
+    def plan(self, on=True, at=time(8, 0), days=EVERY_DAY):
         services.save_work_schedule(self.owner, on, at, days)
 
     def run_now(self):
-        return whatsapp.send_daily_work(timezone.localtime())
+        return whatsapp.send_daily_work(timezone.localtime().replace(hour=11, minute=0))
 
     def work_sent(self):
         return [m for m in self.gupshup.sent if m.get("template", "").startswith("woodstar_work_")]
@@ -57,9 +57,9 @@ class DailyWorkTests(WhatsAppTestCase):
     def test_before_the_time_on_the_wrong_day_or_switched_off_nothing_goes(self):
         self.approve("work")
         self.new_job()
-        now = timezone.localtime()
-        self.plan(at=time(23, 59))
-        whatsapp.send_daily_work(now.replace(hour=0, minute=30))
+        now = timezone.localtime().replace(hour=11, minute=0)
+        self.plan(at=time(11, 0))
+        whatsapp.send_daily_work(now.replace(hour=10, minute=45))
         self.plan(days=[d for d in EVERY_DAY if d != now.weekday()])
         whatsapp.send_daily_work(now)
         self.plan(on=False)
@@ -121,6 +121,15 @@ class WorkScheduleApiTests(WhatsAppTestCase):
         self.assertEqual(res.status_code, 200, res.content)
         auto = res.json()["data"]["auto"]
         self.assertEqual((auto["on"], auto["time"], auto["days"]), (True, "10:30", [0, 2, 4]))
+
+    def test_only_a_time_from_8_to_11_is_taken(self):
+        for bad in ("07:30", "11:30", "12:00", "09:15"):
+            res = self.client_for(self.owner).put(self.URL, {"on": True, "time": bad, "days": [0]}, format="json")
+            self.assertFalse(res.json()["success"], bad)
+        res = self.client_for(self.owner).put(self.URL, {"on": True, "time": "11:00", "days": [0]}, format="json")
+        auto = res.json()["data"]["auto"]
+        self.assertEqual(auto["time"], "11:00")
+        self.assertEqual(auto["times"], ["08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00"])
 
     def test_switching_on_needs_a_day(self):
         res = self.client_for(self.owner).put(self.URL, {"on": True, "time": "09:00", "days": []}, format="json")

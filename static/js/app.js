@@ -481,7 +481,6 @@ async function materialCall(method, path, body, done){
 
 /* ---- today's team: who does what today, and the message each one gets */
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];       // Monday = 0, as the server counts
-const AUTO_TIMES = Array.from({length:13}, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 const AUTO_SAID = {sent:['ok', 'Sent by itself'], nothing:['', 'Nothing waiting · no message'], no_duty:['', 'No duty today · no message'],
   no_phone:['warn', 'No WhatsApp number · not sent'], failed:['bad', 'Could not send']};
 function autoCard(){
@@ -493,7 +492,7 @@ function autoCard(){
     <div class="row between"><div><b>Send each worker their work by itself</b><div class="muted" style="font-size:12.5px">Every chosen morning, from WoodStar's WhatsApp number. Only workers with orders waiting at their step get a message.</div></div>
       <button class="btn btn--sm ${a.on ? 'btn--dark' : ''}" data-autoon>${a.on ? 'On' : 'Off'}</button></div>
     <div class="row" style="margin-top:12px;gap:10px;flex-wrap:wrap;align-items:center">
-      <label class="f" style="margin:0">Time<select data-autotime>${AUTO_TIMES.map(t => `<option ${t === a.time ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="f" style="margin:0">Time<select data-autotime>${a.times.map(t => `<option ${t === a.time ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <div class="duties" style="margin:0">${WEEKDAYS.map((w, i) => `<button class="duty ${a.days.includes(i) ? 'on' : ''}" data-autoday="${i}">${w}</button>`).join('')}</div></div>
     ${problem ? `<p class="note" style="margin:12px 0 0;background:var(--warn-bg);border-color:#f3d7a6;color:#7a4a00">${problem}</p>`
       : `<p class="muted" style="margin:10px 0 0;font-size:12.5px">${a.on ? `Goes at ${a.time} on ${days || 'no day'}. Change a duty before then and the message follows it.` : 'Off: nothing is sent by itself.'}</p>`}

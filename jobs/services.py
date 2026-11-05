@@ -2,6 +2,7 @@
 Views never touch the models directly for writes."""
 
 import re
+from datetime import time
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -134,9 +135,16 @@ def work_schedule():
     return WorkSchedule.objects.first() or WorkSchedule()
 
 
+# The morning message goes between 8 and 11, on the hour or half hour. The Render Cron Job runs
+# only from 7:30 to 11:15 India time, so a time outside these would go late or never.
+WORK_TIMES = [time(hour, minute) for hour in range(8, 12) for minute in (0, 30) if (hour, minute) <= (11, 0)]
+
+
 @transaction.atomic
 def save_work_schedule(actor, on, send_at, days):
     _require_owner(actor, "set when the work messages go")
+    if send_at not in WORK_TIMES:
+        raise Denied("Pick a time between 8:00 and 11:00.")
     days = "".join(sorted({str(d) for d in days}))
     if on and not days:
         raise Denied("Pick at least one day.")

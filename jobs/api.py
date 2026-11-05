@@ -51,6 +51,7 @@ def _team():
         "sent": {str(uid): {"at": timezone.localtime(at).isoformat()} for uid, at in sent.items()},
         "auto": {
             "on": plan.on, "time": plan.send_at.strftime("%H:%M"), "days": [int(d) for d in plan.days],
+            "times": [t.strftime("%H:%M") for t in services.WORK_TIMES],
             "approved": bool(whatsapp.approved_row("work", "en") or whatsapp.approved_row("work", "hi")),
             "today": {str(row.user_id): {"status": row.status, "detail": row.detail,
                                          "at": timezone.localtime(row.at).isoformat()}

@@ -70,7 +70,7 @@ that way, as a backup to the automatic message.
 
 ### Automatic morning messages
 
-The owner switches it on in *Today's team*: a time (6:00 to 12:00) and the days it goes. At that
+The owner switches it on in *Today's team*: a time (8:00 to 11:00) and the days it goes. At that
 time each worker on duty is sent their steps and the orders waiting at them, in their language, from
 the shop's number — once a day. Nothing goes to a worker with nothing waiting, nor to one without a
 WhatsApp number (the card says so). A duty changed after the message went does not send a second one;
@@ -86,8 +86,10 @@ WhatsApp's approval (usually a day). A blank cannot hold a line break, so the or
 2. Name `woodstar-daily-work`, same region as the web service, runtime **Python 3**.
 3. Build command: `pip install -r requirements.txt`
 4. Command: `python manage.py send_daily_work`
-5. Schedule: `*/15 * * * *` (every 15 minutes — it does nothing until the owner's time, which is
-   read in India time whatever the schedule's time zone is).
+5. Schedule: `*/15 2-5 * * *` — every 15 minutes from 02:00 to 05:45 UTC, which is 7:30 to 11:15
+   India time. That covers every time the owner can pick (8:00 to 11:00) plus a retry or two, and
+   keeps the job's billed minutes small. Each run does nothing until the owner's time, read in India
+   time. If the times on offer change (`WORK_TIMES` in `jobs/services.py`), change this schedule too.
 6. Environment: the same values as the web service for `DATABASE_URL`, `DJANGO_SECRET_KEY`,
    `PYTHON_VERSION`, `WHATSAPP_APP_ID`, `GUPSHUP_UNIVERSAL_TOKEN`, and `WHATSAPP_PARTNER_EMAIL` /
    `WHATSAPP_PARTNER_SECRET`. When the token or the client secret is replaced, replace it here too.
