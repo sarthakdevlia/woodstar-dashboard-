@@ -12,7 +12,7 @@ from django.utils import timezone
 from .catalog import CATEGORY_BY_KEY, TEMPLATE_DEFAULTS
 from .models import (AuditEntry, DailyWork, DeletedOrder, Duty, Job, JobItem, MessageWording, Purchase, RosterDay,
                      StageTick, WorkSchedule, WorkSent)
-from .permissions import check_create, check_tick
+from .permissions import check_create, check_edit, check_tick
 from .stages import STAGE_KEYS, STAGE_LABELS, WORKER
 
 WORDING_MIN, WORDING_MAX = 30, 700
@@ -208,18 +208,72 @@ def create_job(user, fields, items):
     raise Denied("Could not save the order. Please try again.")
 
 
+EDIT_NAMES = {"customer_name": "customer name", "customer_phone": "phone", "contractor": "carpenter",
+              "mode": "pickup or delivery", "due": "promised date", "lang": "language", "amount": "order value"}
+DETAILS = ("brand", "thickness", "size", "pack", "qty")
+
+
 @transaction.atomic
-def update_job(user, job_number, fields):
-    _require_owner(user, "edit an order")
+def update_job(user, job_number, fields, items=None):
+    """Change an order after it is taken: the owner, or whoever is on Order received today.
+    Money stays the owner's. Ticked steps, the number and the tracking link never change."""
+    reason = check_edit(user.is_owner, duties_of(user))
+    if reason:
+        raise Denied(reason)
+    if not user.is_owner:
+        fields = {k: v for k, v in fields.items() if k not in ("amount", "advance")}
     job = _locked(job_number)
     changed = [name for name, value in fields.items() if getattr(job, name) != value]
-    if not changed:
-        return job
     for name in changed:
         setattr(job, name, fields[name])
-    job.save()
-    _audit(job, user, AuditEntry.EDITED, detail=", ".join(c.replace("_", " ") for c in changed))
+    if changed:
+        job.save()
+    if items is not None and _edit_items(job, items):
+        changed.append("items")
+    if changed:
+        _audit(job, user, AuditEntry.EDITED, detail=", ".join(EDIT_NAMES.get(c, c) for c in changed))
     return job
+
+
+def _edit_items(job, items):
+    """Make the order's items the list given. An item on a supplier purchase stays exactly as it
+    is; an item whose details change goes back to not checked, so someone looks at it again.
+    True when anything about the items changed."""
+    current = {item.id: item for item in job.items.select_related("purchase")}
+    kept, changed = set(), False
+    for position, raw in enumerate(items):
+        item = current.get(raw.get("id")) if raw.get("id") else None
+        if raw.get("id") and item is None:
+            raise Denied("Some of those items are no longer there. Refresh and try again.")
+        if item is None:
+            new = _clean_item(raw, position)
+            new.job = job
+            new.save()
+            changed = True
+            continue
+        kept.add(item.id)
+        update = {"position": position} if item.position != position else {}
+        if not item.purchase_id:  # on a purchase: the supplier has it, so it stays as it is
+            new = _clean_item({**raw, "category": item.category}, position)
+            update.update({f: getattr(new, f) for f in DETAILS if getattr(item, f) != getattr(new, f)})
+            source = raw.get("source", item.source) or JobItem.UNCHECKED
+            if any(f in update for f in DETAILS) and source == item.source:
+                source = JobItem.UNCHECKED
+            if source != item.source:
+                update["source"] = source
+            changed = changed or any(f != "position" for f in update)
+        if update:
+            for name, value in update.items():
+                setattr(item, name, value)
+            item.save(update_fields=list(update))
+    for item_id, item in current.items():
+        if item_id in kept:
+            continue
+        if item.purchase_id:
+            raise Denied(f"An item on {item.purchase.code} cannot be removed. Cancel that purchase first.")
+        item.delete()
+        changed = True
+    return changed
 
 
 @transaction.atomic

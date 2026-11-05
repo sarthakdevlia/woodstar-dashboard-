@@ -48,6 +48,7 @@ async function refresh(quiet){
     ME = s.me; DB.jobs = s.jobs; DB.templates = s.templates; DB.whatsapp = s.whatsapp; DB.chats = s.chats; DB.material = s.material; takeTeam(s); loaded = true;
     // don't redraw under someone who is typing
     const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.id !== 'q';
+    readDraft();                                                       // keep what was typed on an order form before it repaints
     if (!quiet || (!typing && state.view !== 'chats')) render();          // the chat screen repaints itself, piece by piece
     else nav();
     if (quiet && state.view === 'job' && state.job) loadJob(state.job, true);   // someone else may have ticked: refresh its audit trail too
@@ -143,7 +144,7 @@ const VIEWS = [
 function nav(){
   const fresh = chat.list ? chat.list.filter(isNew).length : 0;
   const toOrder = materialAllowed() ? openJobs().reduce((n, j) => n + j.items.filter(i => !i.purchase && i.source !== 'stock').length, 0) : 0;
-  $('#nav').innerHTML = VIEWS.filter(v => (!v.owner || isOwner()) && (!v.chats || chatsAllowed()) && (!v.material || materialAllowed())).map(v => `<button data-view="${v.k}" class="${state.view === v.k || (v.k === 'list' && state.view === 'job') ? 'on' : ''}">${v.t}${v.chats && fresh ? ` <span class="pill ok">${fresh}</span>` : ''}${v.material && toOrder ? ` <span class="pill warn" title="Items not yet in stock or ordered">${toOrder}</span>` : ''}</button>`).join('');
+  $('#nav').innerHTML = VIEWS.filter(v => (!v.owner || isOwner()) && (!v.chats || chatsAllowed()) && (!v.material || materialAllowed())).map(v => `<button data-view="${v.k}" class="${state.view === v.k || (v.k === 'list' && ['job', 'edit'].includes(state.view)) ? 'on' : ''}">${v.t}${v.chats && fresh ? ` <span class="pill ok">${fresh}</span>` : ''}${v.material && toOrder ? ` <span class="pill warn" title="Items not yet in stock or ordered">${toOrder}</span>` : ''}</button>`).join('');
   $('#who-duty').textContent = isOwner() ? 'Owner' : (myDuties().map(k => stage(k).label).join(' + ') || 'no duty today');
 }
 function go(view, job){
@@ -311,7 +312,7 @@ function viewJob(){
     return `<tr><td>${c.label}</td><td>${esc(i.brand || '—')}</td><td>${esc(i.thickness || '—')}</td><td>${esc(i.size || i.pack || '—')}</td><td class="mono"><b>${i.qty}</b> ${c.unit}</td><td><span class="pill ${tone}">${esc(said)}</span>${marks}</td></tr>`; }).join('');
   return `<div class="row between"><div><p class="tag" style="margin:0"><a href="#list" data-view="list" style="text-decoration:none">← All orders</a></p>
       <h1 class="h1">${j.no} · ${esc(j.customer.name)}</h1><p class="sub">Received ${when(j.createdAt)} · ${esc(j.mode)} · promised ${new Date(j.due).toLocaleDateString('en-IN', {weekday:'short', day:'numeric', month:'short'})}</p></div>
-    <div class="row">${waButton(j)}<button class="btn" data-print="${j.no}">Print order</button><a class="btn" href="${esc(j.track)}" target="_blank" rel="noopener">See what the customer sees</a></div></div>
+    <div class="row">${waButton(j)}${canEdit() ? `<button class="btn" data-editjob="${j.no}">Edit order</button>` : ''}<button class="btn" data-print="${j.no}">Print order</button><a class="btn" href="${esc(j.track)}" target="_blank" rel="noopener">See what the customer sees</a></div></div>
   <div class="card sec" style="margin-top:16px"><div class="row between" style="margin-bottom:12px"><b>Process</b><span class="muted" style="font-size:12.5px">Each step is ticked by whoever has that duty today, in order. The customer's tracking page follows every tick.</span></div><div class="stages">${tiles}</div></div>
   <div class="detail">
     <div class="card"><div class="sec row between"><b>Items</b><span class="muted" style="font-size:12.5px">Material: ${esc(materialSummary(j))}${materialAllowed() ? ' · <a href="#material" data-view="material">Material ordered</a>' : ''}</span></div><div style="overflow-x:auto"><table class="items"><thead><tr><th>Category</th><th>Brand</th><th>Thickness</th><th>Size / pack</th><th>Quantity</th><th>Material</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -332,10 +333,21 @@ function viewJob(){
 
 /* ---- new order */
 function blankDraft(){ return {name:'', phone:'', site:'', contractor:'', mode:'Pickup', lang:'en', due:new Date(Date.now() + 864e5).toISOString().slice(0, 10), notes:'', amount:'', advance:'', items:[]}; }
+const canEdit = () => myDuties().includes('received');             // the owner has every duty
+const formDraft = () => state.view === 'edit' ? state.edit : state.draft;
+function editDraft(j){
+  return {no:j.no, name:j.customer.name, phone:j.customer.phone, site:j.site || '', contractor:j.contractor || '', mode:j.mode, lang:j.lang, due:j.due,
+    notes:j.notes || '', amount:j.amount || '', advance:j.advance || '',
+    items:j.items.map(i => ({...i, locked:i.purchase ? i.purchase.code : ''}))};
+}
 function viewNew(){
-  if (!myDuties().includes('received')) return `<h1 class="h1">New order</h1><p class="sub">Orders are created by whoever has "Order received" as their duty today${onDuty('received').length ? ` (${esc(onDuty('received').map(w => w.name).join(', '))})` : ''}, or by the owner.</p>`;
-  const d = state.draft || (state.draft = blankDraft());
+  const editing = state.view === 'edit';
+  if (!myDuties().includes('received')) return `<h1 class="h1">${editing ? 'Edit order' : 'New order'}</h1><p class="sub">Orders are ${editing ? 'edited' : 'created'} by whoever has "Order received" as their duty today${onDuty('received').length ? ` (${esc(onDuty('received').map(w => w.name).join(', '))})` : ''}, or by the owner.</p>`;
+  const d = editing ? state.edit : state.draft || (state.draft = blankDraft());
+  if (!d) return `<p>Open the order first. <a href="#list" data-view="list">All orders</a></p>`;
   const lines = d.items.map((it, i) => { const c = cat(it.cat);
+    if (it.locked) return `<div class="line" data-line="${i}"><div class="cat">${c.label}<small>On ${esc(it.locked)}</small></div>
+      <div style="grid-column:2/-1;align-self:center">${esc(itemLine(it))} <span class="muted" style="font-size:12.5px">· on ${esc(it.locked)} with the supplier, so it cannot be changed here. Cancel that purchase to change it.</span></div></div>`;
     return `<div class="line" data-line="${i}"><div class="cat">${c.label}<small>${c.fields.map(f => fieldLabel(c, f)).join(', ')}</small></div>
       ${c.fields.map(f => f === 'qty'
         ? `<label>Quantity<span class="qty"><input type="number" min="1" inputmode="numeric" data-f="qty" value="${esc(it.qty || '')}" placeholder="0"><span>${c.unit}</span></span></label>`
@@ -344,7 +356,8 @@ function viewNew(){
       ${'<span></span>'.repeat(Math.max(0, 4 - c.fields.length))}
       <label>Material<select data-f="source">${SOURCES.map(([k, t]) => `<option value="${k}" ${k === (it.source || '') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <button class="x" data-remove="${i}" title="Remove this item">×</button></div>`; }).join('');
-  return `<div class="row between"><div><h1 class="h1">New order</h1><p class="sub">Fill in the customer, add what they're buying, save — the order goes onto the floor board as "Order received".</p></div></div>
+  return `<div class="row between"><div>${editing ? `<p class="tag" style="margin:0"><a href="#job/${d.no}" data-open="${d.no}" style="text-decoration:none">← ${d.no}</a></p><h1 class="h1">Edit ${d.no}</h1><p class="sub">Change what was taken down wrong. Ticked steps, the order number and the customer's tracking link stay as they are, and nothing is sent on WhatsApp.</p>`
+      : `<h1 class="h1">New order</h1><p class="sub">Fill in the customer, add what they're buying, save — the order goes onto the floor board as "Order received".</p>`}</div></div>
   <div class="card sec" style="margin-top:16px"><div class="form">
     <label class="f">Customer name *<input id="f-name" value="${esc(d.name)}" placeholder="e.g. Rajesh Meena" autocomplete="off" maxlength="120"><span class="err" id="e-name"></span></label>
     <label class="f">Phone (WhatsApp) *<input id="f-phone" value="${esc(d.phone)}" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number"><span class="err" id="e-phone"></span></label>
@@ -366,15 +379,16 @@ function viewNew(){
     <label class="f">Notes for the team<textarea id="f-notes" rows="2" maxlength="500" placeholder="e.g. customer wants delivery before 11 am">${esc(d.notes)}</textarea></label>
     ${isOwner() ? `<div class="form" style="grid-template-columns:1fr 1fr"><label class="f">Order value (₹)<input id="f-amount" inputmode="numeric" value="${esc(d.amount)}" placeholder="optional"></label><label class="f">Advance received (₹)<input id="f-advance" inputmode="numeric" value="${esc(d.advance)}" placeholder="optional"></label></div>` : '<p class="muted" style="margin:0">Order value and advance are entered by the owner.</p>'}
   </div></div>
-  <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn" data-clear>Clear</button><button class="btn btn--gold" data-create>Save order</button></div>`;
+  <div class="row" style="margin-top:16px;justify-content:flex-end">${editing ? `<button class="btn" data-open="${d.no}">Cancel</button><button class="btn btn--gold" data-create>Save changes</button>`
+    : '<button class="btn" data-clear>Clear</button><button class="btn btn--gold" data-create>Save order</button>'}</div>`;
 }
 function readDraft(){
-  const d = state.draft; if (!d || state.view !== 'new') return;
+  const d = formDraft(); if (!d || !['new', 'edit'].includes(state.view)) return;
   ['name', 'phone', 'site', 'contractor', 'mode', 'lang', 'due', 'notes', 'amount', 'advance'].forEach(k => { const el = $('#f-' + k); if (el) d[k] = el.value; });
   document.querySelectorAll('[data-line]').forEach(row => { const it = d.items[+row.dataset.line]; row.querySelectorAll('[data-f]').forEach(inp => it[inp.dataset.f] = inp.value); });
 }
 async function createJob(btn){
-  readDraft(); const d = state.draft; let bad = false;
+  readDraft(); const d = formDraft(), editing = state.view === 'edit'; let bad = false;
   const set = (id, msg) => { $(id).textContent = msg; if (msg) bad = true; };
   set('#e-name', d.name.trim() ? '' : 'Enter the customer\'s name.');
   set('#e-phone', /^[6-9]\d{9}$/.test(d.phone.trim()) ? '' : 'Enter a 10-digit mobile number.');
@@ -383,9 +397,13 @@ async function createJob(btn){
     : d.items.some(i => i.cat === 'other' && !(i.brand || '').trim()) ? 'Give every "Other" item a name.' : '');
   if (bad) return toast('Check the highlighted fields.', true);
   const body = {customer_name:d.name.trim(), customer_phone:d.phone.trim(), site:d.site.trim(), contractor:d.contractor.trim(), mode:d.mode, lang:d.lang, due:d.due, notes:d.notes.trim(),
-    items:d.items.map(i => { const o = {category:i.cat, source:i.source || ''}; cat(i.cat).fields.forEach(f => o[f] = f === 'qty' ? Math.round(+i.qty) : (i[f] || '').trim()); return o; })};
+    items:d.items.map(i => { const o = {category:i.cat, source:i.source || ''}; if (i.id) o.id = i.id; cat(i.cat).fields.forEach(f => o[f] = f === 'qty' ? Math.round(+i.qty) : (i[f] || '').trim()); return o; })};
   if (isOwner()) { body.amount = +d.amount || 0; body.advance = +d.advance || 0; }
   btn.disabled = true;
+  if (editing) {
+    try { const j = await api('PATCH', `jobs/${d.no.replace(/\D/g, '')}/`, body); takeJob(j); state.edit = null; toast(`${j.no} saved.`); return go('job', j.no); }
+    catch (e) { btn.disabled = false; return toast(firstError(e), true); }
+  }
   try {
     const j = await api('POST', 'jobs/', body);
     takeJob(j); state.draft = null;
@@ -638,12 +656,12 @@ function render(){
   nav();
   if (!loaded) return;
   const v = state.view;
-  $('#app').innerHTML = v === 'board' ? viewBoard() : v === 'list' ? viewList() : v === 'job' ? viewJob() : v === 'new' ? viewNew() : v === 'material' ? viewMaterial() : v === 'team' ? viewTeam() : v === 'chats' ? viewChats() : v === 'messages' ? viewMessages() : viewStaff();
+  $('#app').innerHTML = v === 'board' ? viewBoard() : v === 'list' ? viewList() : v === 'job' ? viewJob() : v === 'new' || v === 'edit' ? viewNew() : v === 'material' ? viewMaterial() : v === 'team' ? viewTeam() : v === 'chats' ? viewChats() : v === 'messages' ? viewMessages() : viewStaff();
   const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight;               // a chat opens at its newest message
 }
 function fromHash(){
   const [v, j] = location.hash.replace('#', '').split('/');
-  state.view = ['board', 'list', 'job', 'new', 'material', 'team', 'chats', 'messages', 'staff'].includes(v) ? v : 'board';
+  state.view = ['board', 'list', 'job', 'new', 'material', 'team', 'chats', 'messages', 'staff'].includes(v) ? v : v === 'edit' && j ? 'job' : 'board';
   state.job = j || null;
   if (state.view === 'job' && state.job) loadJob(state.job);
   if (state.view === 'staff') loadStaff();
@@ -668,7 +686,7 @@ document.addEventListener('change', e => {
   patchStaff(+id, {[field]:value});
 });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob]');
+  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob]');
   if (!t) return;
   const d = t.dataset;
   if (d.view) { e.preventDefault(); readDraft(); return go(d.view); }
@@ -708,9 +726,10 @@ document.addEventListener('click', async e => {
   if (d.tick) return toggle(currentJob(), d.tick);
   if (d.add || 'additem' in d) {                                            // a category button, or "+ Add item" with the kind picked beside it
     const c = cat(d.add || $('#add-cat').value), it = {cat:c.key}; readDraft();
-    c.fields.forEach(f => it[f] = ''); state.draft.items.push(it); state.lastCat = c.key; render();
+    c.fields.forEach(f => it[f] = ''); formDraft().items.push(it); state.lastCat = c.key; render();
     const rows = document.querySelectorAll('[data-line]'); rows[rows.length - 1].querySelector('input').focus(); return; }
-  if (d.remove) { readDraft(); state.draft.items.splice(+d.remove, 1); return render(); }
+  if (d.remove) { readDraft(); formDraft().items.splice(+d.remove, 1); return render(); }
+  if (d.editjob) { const j = currentJob(); if (!j) return; state.edit = editDraft(j); return go('edit', j.no); }
   if ('create' in d) return createJob(t);
   if ('clear' in d) { state.draft = null; return render(); }
   if (d.print) return printJob(d.print);

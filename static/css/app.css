@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------
-   WoodStar Ply Lam — order dashboard.
+   WoodStar Plylam — order dashboard.
    Every order is an order that moves through five steps; each day
    the owner gives every worker a duty, each worker ticks the steps of
    their duty, and the customer follows the card from a link.
@@ -17,15 +17,17 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 var(--s
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:inherit}
 .logo{display:flex;align-items:center;gap:9px;text-decoration:none}
-.logo svg{width:30px;height:31px;flex:none}
-.logo b{font:400 23px/1.2 'Berkshire Swash',Georgia,serif;background:var(--gold-grad);-webkit-background-clip:text;background-clip:text;color:transparent}
-.logo small{font-size:10px;letter-spacing:.28em;color:#a8998a;margin-top:4px}
+.logo svg{flex:none;width:auto}
+.logo .logo__mark{height:38px}
+.logo .logo__word{height:34px}
+.logo small{font-size:10px;font-weight:700;letter-spacing:.28em;color:var(--ink-3);padding-left:12px;margin-left:4px;border-left:1px solid var(--line-2);align-self:center}
+.logo__full{display:block;width:100%;height:auto}
 
-.top{position:sticky;top:0;z-index:20;background:var(--brand);color:#f3ede4;display:flex;align-items:center;gap:18px;padding:12px 22px;flex-wrap:wrap}
+.top{position:sticky;top:0;z-index:20;background:#fff;color:var(--ink);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:12px 22px;flex-wrap:wrap}
 .top .grow{flex:1}
 .search{position:relative;min-width:240px;flex:0 1 340px}
-.search input{width:100%;background:#2a221d;border:1px solid #3a302a;border-radius:10px;padding:9px 12px 9px 34px;color:#f3ede4}
-.search input::placeholder{color:#8f8173}
+.search input{width:100%;background:var(--surface-2);border:1px solid var(--line-2);border-radius:10px;padding:9px 12px 9px 34px;color:var(--ink)}
+.search input::placeholder{color:var(--ink-3)}
 .search svg{position:absolute;left:10px;top:50%;translate:0 -50%;width:16px;opacity:.6}
 .nav{display:flex;gap:4px;padding:10px 22px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:58px;z-index:19}
 .nav button{border:0;background:none;padding:9px 14px;border-radius:9px;font-weight:600;color:var(--ink-2);cursor:pointer;white-space:nowrap}
@@ -143,6 +145,8 @@ label.f input:focus,label.f select:focus,label.f textarea:focus,.line input:focu
 .tabs button.on{background:var(--brand);color:#f3ede4}
 
 .phone{max-width:420px;margin:10px auto;background:#fff;border:1px solid var(--line);border-radius:28px;overflow:hidden;box-shadow:0 30px 60px -30px rgba(0,0,0,.35)}
+.phone__brand{background:#fff;padding:22px 22px 18px;border-bottom:1px solid var(--line)}
+.phone__brand .logo__full{width:150px;margin:0 auto}
 .phone__head{background:var(--brand);color:#f3ede4;padding:20px 22px}
 .phone__body{padding:20px 22px}
 .tl{list-style:none;margin:16px 0 0;padding:0}
@@ -240,10 +244,10 @@ label.f input:focus,label.f select:focus,label.f textarea:focus,.line input:focu
 }
 
 /* signed-in strip */
-.who{display:flex;align-items:center;gap:12px;font-size:12.5px;color:#cbbfb1}
-.who b{color:#f3ede4}
+.who{display:flex;align-items:center;gap:12px;font-size:12.5px;color:var(--ink-2)}
+.who b{color:var(--ink)}
 .who form{margin:0}
-.who .btn{background:#2a221d;border-color:#3a302a;color:#f3ede4}
+.who .btn{background:#fff;border-color:var(--line-2);color:var(--ink)}
 .loading{padding:60px 0;text-align:center;color:var(--ink-3)}
 
 /* staff & logins */
@@ -254,13 +258,12 @@ label.f input:focus,label.f select:focus,label.f textarea:focus,.line input:focu
 .pay label.f{flex:1 1 110px}
 
 /* sign in */
-main.login{max-width:none;margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--brand)}
-.login__card{width:100%;max-width:400px;background:#fff;border-radius:22px;overflow:hidden;box-shadow:0 40px 80px -40px #000}
-.login__head{background:#231c17;padding:26px 28px 22px;text-align:center}
+main.login{max-width:none;margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--bg)}
+.login__card{width:100%;max-width:400px;background:#fff;border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 40px 80px -40px rgba(0,0,0,.35)}
+.login__head{background:#fff;padding:28px 28px 18px;text-align:center;border-bottom:1px solid var(--line)}
 .login__head .logo{justify-content:center}
-.login__head .logo svg{width:44px;height:46px}
-.login__head .logo b{font-size:32px}
-.login__head p{margin:6px 0 0;color:#a8998a;font-size:11px;letter-spacing:.28em}
+.login__head .logo__full{width:190px;margin:0 auto}
+.login__head p{margin:12px 0 0;color:var(--ink-3);font-size:11px;font-weight:700;letter-spacing:.28em}
 .login__body{padding:24px 28px 28px;display:flex;flex-direction:column;gap:14px}
 .login__body .btn{justify-content:center;padding:12px;font-size:15px}
 .login .errors{background:var(--bad-bg);color:var(--bad);border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600}

@@ -53,14 +53,26 @@ class JobCreateSerializer(JobFieldsMixin, serializers.ModelSerializer):
                   "amount", "advance", "items"]
 
 
+class EditItemSerializer(ItemSerializer):
+    id = serializers.IntegerField(required=False)  # an item already on the order; none for a new one
+
+
 class JobUpdateSerializer(JobFieldsMixin, serializers.ModelSerializer):
     customer_phone = serializers.RegexField(PHONE, error_messages=PHONE_ERROR, required=False)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
     advance = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
+    items = EditItemSerializer(many=True, required=False, allow_empty=False, max_length=50)
+
+    def validate_items(self, items):
+        # a partial update would otherwise let an item through without its kind or quantity
+        if any("category" not in item or "qty" not in item for item in items):
+            raise serializers.ValidationError("Every item needs a kind and a quantity.")
+        return _named(items)
 
     class Meta:
         model = Job
-        fields = ["customer_name", "customer_phone", "site", "contractor", "mode", "due", "notes", "lang", "amount", "advance"]
+        fields = ["customer_name", "customer_phone", "site", "contractor", "mode", "due", "notes", "lang", "amount", "advance",
+                  "items"]
 
 
 def _stamp(dt):

@@ -1,4 +1,4 @@
-# WoodStar Ply Lam — order dashboard
+# WoodStar Plylam — order dashboard
 
 Every order is an order that moves through five steps:
 **Order received → Material ordered → Material received → Dispatch → Delivered.**

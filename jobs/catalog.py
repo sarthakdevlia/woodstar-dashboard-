@@ -30,7 +30,7 @@ CATEGORY_BY_KEY = {c["key"]: c for c in CATEGORIES}
 CATEGORY_KEYS = list(CATEGORY_BY_KEY)
 
 SHOP = {
-    "name": "WoodStar Ply Lam",
+    "name": "WoodStar Plylam",
     "phone": "+91 99833 86101",
     "whatsapp": "919983386101",
     "address": "90-A, New Grain Mandi, Furniture Industrial Area, Main Road, Kota",

@@ -261,7 +261,8 @@ class TrackingTests(ApiTestCase):
         self.assertContains(res, "Order WS-1001")
         self.assertContains(res, "Next: Material ordered")
         self.assertContains(res, "Plywood: Austin Marine · 19 mm · 8 × 4 ft × 24 sheets")
-        self.assertNotContains(res, "118")                # no money on the customer's page
+        for money in ("118400", "1,18,400", "118,400", "50000", "50,000"):   # no money on the customer's page
+            self.assertNotContains(res, money)            # (bare digits would match the logo's outlines)
         self.assertNotContains(res, "9829012345")
         self.tick(self.ramesh, job["number"], "ordered")
         self.assertContains(self.client.get(job["track"]), "Next: Material received")

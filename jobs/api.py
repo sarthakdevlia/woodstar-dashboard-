@@ -98,7 +98,8 @@ def job(request, number):
         return ok({"deleted": services.delete_job(request.user, number)}, f"WS-{number} deleted.")
     if request.method == "PATCH":
         fields = _validated(JobUpdateSerializer, request.data, partial=True)
-        services.update_job(request.user, number, fields)
+        items = fields.pop("items", None)
+        services.update_job(request.user, number, fields, items)
         return ok(_job_detail(request, number), "Saved.")
     return ok(_job_detail(request, number))
 

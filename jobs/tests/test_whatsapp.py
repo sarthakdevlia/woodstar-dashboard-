@@ -93,7 +93,7 @@ class ApprovalTests(WhatsAppTestCase):
         sent = self.gupshup.submitted[0]
         self.assertEqual(sent["name"], "woodstar_update_en_v1")
         self.assertIn("at {{3}} is now: {{4}}. Track it any time: https://dashboard.example.in/t/{{5}}/ Thank you.", sent["content"])
-        self.assertIn("Namaste Ramesh Gupta, your order WS-1043 at WoodStar Ply Lam is now: Material received.", sent["example"])
+        self.assertIn("Namaste Ramesh Gupta, your order WS-1043 at WoodStar Plylam is now: Material received.", sent["example"])
         self.assertIn("https://dashboard.example.in/t/Ab3dE6gH9jK2mN5p/", sent["example"])
         state = res.json()["data"]["whatsapp"]["messages"]["update"]
         self.assertEqual((state["en"]["status"], state["hi"]["status"]), ("pending", "not_submitted"))
@@ -151,7 +151,7 @@ class UpdateButtonTests(WhatsAppTestCase):
         token = Job.objects.get(number=job["number"]).track_token
         self.assertEqual(self.gupshup.sent, [{
             "to": "919829012345", "template": "woodstar_update_en_v1", "lang": "en",
-            "params": ["Rajesh Meena", f"WS-{job['number']}", "WoodStar Ply Lam", "Material ordered", token]}])
+            "params": ["Rajesh Meena", f"WS-{job['number']}", "WoodStar Plylam", "Material ordered", token]}])
         self.assertEqual(res.json()["data"]["log"][-1]["txt"], "Ramesh sent an order update (Material ordered) on WhatsApp")
 
     def test_not_approved_yet_says_so_and_sends_nothing(self):
@@ -196,7 +196,7 @@ class ThankYouTests(WhatsAppTestCase):
         self.assertEqual(job["thanks"], {"sent": True, "reason": ""})
         sent = self.gupshup.sent[0]
         self.assertEqual((sent["to"], sent["template"]), ("919829012345", "woodstar_thanks_en_v1"))
-        self.assertEqual(sent["params"][:3], ["Rajesh Meena", "WoodStar Ply Lam", f"WS-{job['number']}"])
+        self.assertEqual(sent["params"][:3], ["Rajesh Meena", "WoodStar Plylam", f"WS-{job['number']}"])
         self.assertEqual(job["log"][-1]["txt"], "The dashboard sent the thank-you message on WhatsApp")
 
     def test_the_card_is_saved_even_when_the_message_cannot_go(self):

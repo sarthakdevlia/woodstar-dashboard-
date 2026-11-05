@@ -40,6 +40,13 @@ def check_create(is_owner, duties):
     return f'Orders are created by whoever has "{STAGE_LABELS[STAGE_KEYS[0]]}" as their duty today, or by the owner.'
 
 
+def check_edit(is_owner, duties):
+    """An order is corrected by whoever writes orders: the owner, or whoever is on Order received."""
+    if is_owner or STAGE_KEYS[0] in duties:
+        return None
+    return f'Orders are edited by whoever has "{STAGE_LABELS[STAGE_KEYS[0]]}" as their duty today, or by the owner.'
+
+
 # Material is handled by the counter (who knows what is in the godown when the order is
 # taken), whoever orders from suppliers, and whoever receives what arrives.
 MATERIAL_STEPS = ("received", "ordered", "arrived")
