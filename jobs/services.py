@@ -13,7 +13,7 @@ from .catalog import CATEGORY_BY_KEY, TEMPLATE_DEFAULTS
 from .models import (AuditEntry, DailyWork, DeletedOrder, Duty, Job, JobItem, MessageWording, Purchase, RosterDay,
                      StageTick, WorkSchedule, WorkSent)
 from .permissions import check_create, check_edit, check_tick
-from .stages import STAGE_KEYS, STAGE_LABELS, WORKER
+from .stages import OWNER, STAGE_KEYS, STAGE_LABELS, WORKER
 
 WORDING_MIN, WORDING_MAX = 30, 700
 BLANK = re.compile(r"\{(\w+)\}")
@@ -41,6 +41,17 @@ def _require_owner(user, action):
 def _workers():
     from staff.models import User
     return User.objects.filter(role=WORKER, is_active=True)
+
+
+def owners():
+    from staff.models import User
+    return User.objects.filter(role=OWNER, is_active=True)
+
+
+def owner_steps(owner):
+    """The steps whose waiting orders come in this owner's morning message, in floor order."""
+    picked = set(filter(None, owner.message_steps.split(",")))
+    return [k for k in STAGE_KEYS if k in picked]
 
 
 def _ensure_roster(day):
@@ -84,6 +95,12 @@ def _on_duty_names(stage, day):
 @transaction.atomic
 def set_duty(actor, user_id, stage, on):
     _require_owner(actor, "change duties")
+    owner = owners().select_for_update().filter(pk=user_id).first()
+    if owner:  # an owner's steps only pick what their morning message lists
+        steps = set(owner_steps(owner)) | {stage} if on else set(owner_steps(owner)) - {stage}
+        owner.message_steps = ",".join(k for k in STAGE_KEYS if k in steps)
+        owner.save(update_fields=["message_steps"])
+        return
     day = today()
     _ensure_roster(day)
     worker = _workers().filter(pk=user_id).first()

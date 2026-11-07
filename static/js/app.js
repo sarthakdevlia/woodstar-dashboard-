@@ -40,7 +40,7 @@ function firstError(err){
   const walk = v => typeof v === 'string' ? v : Array.isArray(v) ? v.map(walk).find(Boolean) : v && typeof v === 'object' ? Object.values(v).map(walk).find(Boolean) : '';
   return (err.errors && walk(err.errors)) || err.message;
 }
-function takeTeam(t){ DB.workers = t.workers; DB.roster = t.roster; DB.sent = t.sent; DB.auto = t.auto; ME.duties = ME.is_owner ? STAGES.map(s => s.key) : (t.roster[ME.id] || []); }
+function takeTeam(t){ DB.workers = t.workers; DB.owners = t.owners || []; DB.roster = t.roster; DB.sent = t.sent; DB.auto = t.auto; ME.duties = ME.is_owner ? STAGES.map(s => s.key) : (t.roster[ME.id] || []); }
 function takeJob(j){ const i = DB.jobs.findIndex(x => x.no === j.no); if (i < 0) DB.jobs.unshift(j); else DB.jobs[i] = j; state.detail = j; }
 async function refresh(quiet){
   try {
@@ -516,9 +516,9 @@ function autoCard(){
       : `<p class="muted" style="margin:10px 0 0;font-size:12.5px">${a.on ? `Goes at ${a.time} on ${days || 'no day'}. Change a duty before then and the message follows it.` : 'Off: nothing is sent by itself.'}</p>`}
   </div>`;
 }
-const autoLine = w => {
+const autoLine = (w, owner) => {
   const r = DB.auto && DB.auto.today[w.id]; if (!r) return '';
-  const [cls, said] = AUTO_SAID[r.status] || ['', r.status];
+  const [cls, said] = owner && r.status === 'no_duty' ? ['', 'No steps picked · no message'] : AUTO_SAID[r.status] || ['', r.status];
   return `<div class="muted" style="font-size:12.5px;margin-top:6px"><span class="pill ${cls}">${said}${r.status === 'sent' ? ' ' + when(r.at).replace('Today, ', '') : ''}</span>${r.status === 'failed' && r.detail ? ' ' + esc(r.detail) : ''}</div>`;
 };
 async function saveAuto(change){
@@ -528,24 +528,27 @@ async function saveAuto(change){
 }
 function viewTeam(){
   const uncovered = STAGES.filter(s => !onDuty(s.key).length);
-  const cards = DB.workers.map(w => {
+  const card = (w, owner) => {
     const d = duties(w.id), work = waitingFor(d.filter(k => k !== 'received')), s = DB.sent[w.id];
     return `<div class="card sec wk">
-      <div class="wk__head"><div><div class="wk__name">${esc(w.name)}</div><div class="muted">${w.phone ? phoneFmt(w.phone) : 'no WhatsApp number'} · ${w.lang === 'hi' ? 'Hindi' : 'English'}</div></div>
-        ${s ? `<span class="pill ok">Sent ${when(s.at).replace('Today, ', '')}</span>` : '<span class="pill warn">Not sent yet</span>'}</div>${autoLine(w)}
-      <span class="tag" style="margin-top:12px">Duty today</span>
+      <div class="wk__head"><div><div class="wk__name">${esc(w.name)}${owner ? ' <span class="pill">Owner</span>' : ''}</div><div class="muted">${w.phone ? phoneFmt(w.phone) : 'no WhatsApp number'} · ${w.lang === 'hi' ? 'Hindi' : 'English'}</div></div>
+        ${owner ? '' : s ? `<span class="pill ok">Sent ${when(s.at).replace('Today, ', '')}</span>` : '<span class="pill warn">Not sent yet</span>'}</div>${autoLine(w, owner)}
+      <span class="tag" style="margin-top:12px">${owner ? 'Steps in the morning message' : 'Duty today'}</span>
+      ${owner ? '<div class="muted" style="font-size:12.5px;margin-top:4px">The owner ticks every step anyway; these only pick which orders the message lists. Kept until changed.</div>' : ''}
       <div class="duties">${STAGES.map(st => `<button class="duty ${d.includes(st.key) ? 'on' : ''}" data-duty="${w.id}:${st.key}" ${isOwner() ? '' : 'disabled'}>${esc(st.label)}</button>`).join('')}</div>
       <span class="tag" style="margin-top:14px">Orders waiting for ${esc(w.name)} (${work.length})</span>
       <ul class="worklist">${work.map(j => `<li><span><a href="#job/${j.no}" data-open="${j.no}"><b>${j.no}</b></a> ${esc(j.customer.name)} — ${esc(nextStage(j).label)}</span><span class="muted">${esc(j.mode)}</span></li>`).join('') || '<li class="muted">Nothing waiting right now.</li>'}</ul>
       ${isOwner() || w.id === ME.id ? `<span class="tag" style="margin-top:14px">Message ${esc(w.name)} gets</span>
       <div class="bubble">${esc(workMessage(w))}<small>WhatsApp · daily work</small></div>` : ''}
-      ${isOwner() ? `<div class="row" style="margin-top:12px">${w.phone ? `<a class="btn btn--wa btn--sm" href="https://wa.me/91${esc(w.phone)}?text=${encodeURIComponent(workMessage(w))}" target="_blank" rel="noopener" data-sentone="${w.id}">Send to ${esc(w.name)} on WhatsApp</a>` : '<span class="muted" style="font-size:12.5px">Add a WhatsApp number under Staff &amp; logins to send this.</span>'}</div>` : ''}
-    </div>`; }).join('');
+      ${isOwner() && !owner ? `<div class="row" style="margin-top:12px">${w.phone ? `<a class="btn btn--wa btn--sm" href="https://wa.me/91${esc(w.phone)}?text=${encodeURIComponent(workMessage(w))}" target="_blank" rel="noopener" data-sentone="${w.id}">Send to ${esc(w.name)} on WhatsApp</a>` : '<span class="muted" style="font-size:12.5px">Add a WhatsApp number under Staff &amp; logins to send this.</span>'}</div>` : ''}
+    </div>`; };
+  const cards = (isOwner() ? DB.owners.map(o => card(o, true)) : []).concat(DB.workers.map(w => card(w))).join('');
   return `<div class="row between"><div><h1 class="h1">Today's team</h1><p class="sub">${dayLabel(new Date())} · ${DB.workers.length} worker${DB.workers.length === 1 ? '' : 's'}. ${isOwner() ? 'Tap a duty to give it or take it away; each worker ticks only the steps of their duty. Tomorrow starts with today\'s duties.' : 'Your duty for today is set by the owner.'}</p></div>
     ${isOwner() ? '<button class="btn" data-view="staff">Staff &amp; logins</button>' : ''}</div>
   ${DB.workers.length && uncovered.length ? `<p class="note" style="margin:14px 0 0;background:var(--warn-bg);border-color:#f3d7a6;color:#7a4a00"><b>Nobody is on ${uncovered.map(s => s.label).join(', ')} today.</b> Orders waiting for ${uncovered.length === 1 ? 'that step' : 'those steps'} can only be ticked by the owner.</p>` : ''}
   ${isOwner() ? autoCard() + '<p class="note" style="margin:14px 0 0">"Send to … on WhatsApp" opens WhatsApp on this phone with the message ready, one worker at a time — for a day the automatic message is off, or to send again after changing a duty.</p>' : ''}
-  ${DB.workers.length ? `<div class="team">${cards}</div>` : `<div class="card sec" style="margin-top:16px"><b>No workers yet.</b><p class="sub">${isOwner() ? 'Add each worker under Staff &amp; logins; they then appear here to be given a duty.' : ''}</p></div>`}`;
+  ${cards ? `<div class="team">${cards}</div>` : ''}
+  ${DB.workers.length ? '' : `<div class="card sec" style="margin-top:16px"><b>No workers yet.</b><p class="sub">${isOwner() ? 'Add each worker under Staff &amp; logins; they then appear here to be given a duty.' : ''}</p></div>`}`;
 }
 
 /* ---- WhatsApp wording */

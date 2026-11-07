@@ -11,11 +11,7 @@ from .test_whatsapp import WhatsAppTestCase
 EVERY_DAY = list(range(7))
 
 
-class DailyWorkTests(WhatsAppTestCase):
-    """Each worker's work goes to them by itself, from the shop's number, once a day at the
-    owner's chosen time. From setUp: Aman takes orders, Ramesh orders material, Salim (no
-    WhatsApp number) receives it — so a new order waits for Ramesh."""
-
+class MorningTestCase(WhatsAppTestCase):
     def plan(self, on=True, at=time(8, 0), days=EVERY_DAY):
         services.save_work_schedule(self.owner, on, at, days)
 
@@ -27,6 +23,12 @@ class DailyWorkTests(WhatsAppTestCase):
 
     def status(self, worker):
         return DailyWork.objects.get(day=services.today(), user=worker).status
+
+
+class DailyWorkTests(MorningTestCase):
+    """Each worker's work goes to them by itself, from the shop's number, once a day at the
+    owner's chosen time. From setUp: Aman takes orders, Ramesh orders material, Salim (no
+    WhatsApp number) receives it — so a new order waits for Ramesh."""
 
     def test_a_worker_with_orders_waiting_gets_them_once(self):
         self.approve("work")
@@ -111,6 +113,52 @@ class DailyWorkTests(WhatsAppTestCase):
         values = whatsapp.work_values(self.ramesh, ["ordered", "arrived"], [], date(2026, 11, 4))
         self.assertEqual(values["date"], "4 नवंबर")
         self.assertIn(" और ", values["duty"])
+
+
+class OwnerMessageTests(MorningTestCase):
+    """The owner can have a morning message too, listing the orders at the steps they pick."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner.phone, self.owner.lang = "9829044444", "en"
+        self.owner.save()
+
+    def to_owner(self):
+        return [m for m in self.work_sent() if m["to"] == "91" + self.owner.phone]
+
+    def test_the_owner_gets_nothing_until_steps_are_picked(self):
+        self.approve("work")
+        self.new_job()
+        self.plan()
+        self.run_now()
+        self.assertEqual(self.to_owner(), [])
+        self.assertEqual(self.status(self.owner), DailyWork.NO_DUTY)
+
+    def test_the_owner_gets_the_orders_at_the_picked_steps(self):
+        self.approve("work")
+        job = self.new_job()
+        res = self.client_for(self.owner).put("/api/v1/roster/", {"user_id": self.owner.id, "stage": "ordered", "on": True}, format="json")
+        team = res.json()["data"]
+        self.assertEqual(team["roster"][str(self.owner.id)], ["ordered"])
+        self.assertEqual([o["id"] for o in team["owners"]], [self.owner.id])
+        self.plan()
+        self.run_now()
+        self.assertEqual(len(self.to_owner()), 1)
+        self.assertIn(job["customer"]["name"], " ".join(self.to_owner()[0]["params"]))
+        self.assertEqual(self.status(self.owner), DailyWork.SENT)
+
+    def test_the_owners_steps_are_kept_and_change_nothing_for_staff(self):
+        services.set_duty(self.owner, self.owner.id, "dispatch", True)
+        services.set_duty(self.owner, self.owner.id, "ordered", True)
+        services.set_duty(self.owner, self.owner.id, "dispatch", False)
+        self.owner.refresh_from_db()
+        self.assertEqual(services.owner_steps(self.owner), ["ordered"])
+        self.assertNotIn(self.owner.id, services.roster_for(services.today()))
+        self.assertEqual(services._on_duty_names("ordered", services.today()), [self.ramesh.name])
+
+    def test_a_worker_cannot_pick_the_owners_steps(self):
+        with self.assertRaises(Denied):
+            services.set_duty(self.ramesh, self.owner.id, "ordered", True)
 
 
 class WorkScheduleApiTests(WhatsAppTestCase):

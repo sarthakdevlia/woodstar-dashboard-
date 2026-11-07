@@ -45,9 +45,13 @@ def _team():
     sent = services.sent_for(day)
     plan = services.work_schedule()
     workers = User.objects.filter(role=WORKER, is_active=True)[:STAFF_MAX]
+    owners = services.owners()[:STAFF_MAX]
     return {
         "workers": [worker_to_dict(w) for w in workers],
-        "roster": {str(uid): steps for uid, steps in roster.items()},
+        "owners": [worker_to_dict(o) for o in owners],
+        # an owner's "duties" here are the steps of their own morning message
+        "roster": {**{str(uid): steps for uid, steps in roster.items()},
+                   **{str(o.id): services.owner_steps(o) for o in owners}},
         "sent": {str(uid): {"at": timezone.localtime(at).isoformat()} for uid, at in sent.items()},
         "auto": {
             "on": plan.on, "time": plan.send_at.strftime("%H:%M"), "days": [int(d) for d in plan.days],

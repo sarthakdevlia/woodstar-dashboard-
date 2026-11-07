@@ -76,6 +76,11 @@ the shop's number — once a day. Nothing goes to a worker with nothing waiting,
 WhatsApp number (the card says so). A duty changed after the message went does not send a second one;
 use the manual button for that. *Today's team* shows what happened for each worker.
 
+The owner can have one too: their card at the top of *Today's team* has the same step buttons,
+which only pick the steps whose waiting orders their message lists (they can still tick every step).
+Kept on the account (`message_steps`) until changed; none picked means no message. Same template,
+time and rules as the workers'; the number is set under *Staff & logins*.
+
 Before the first one can go, the owner submits *Worker's daily work* under *WhatsApp messages* for
 WhatsApp's approval (usually a day). A blank cannot hold a line break, so the orders are one line,
 "WS-1002 Rajiv Sharma; WS-1005 …", cut at eight with "and N more".

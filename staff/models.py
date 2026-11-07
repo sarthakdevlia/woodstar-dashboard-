@@ -13,6 +13,9 @@ class User(AbstractUser):
     # Where their daily work message goes, and in which language.
     phone = models.CharField(max_length=10, blank=True)
     lang = models.CharField(max_length=2, choices=LANG_CHOICES, default="hi")
+    # An owner may tick every step; these are only the steps whose waiting orders come in the
+    # owner's own morning message, comma-separated. Kept until changed, unlike a worker's duty.
+    message_steps = models.CharField(max_length=80, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

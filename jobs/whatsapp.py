@@ -304,7 +304,8 @@ def send_daily_work(now=None):
     nothing for a worker already handled today, except retry a failed send.
 
     A worker gets a message only when orders are waiting at their step: a message saying
-    there is nothing to do costs the same as one that helps. Returns `[(name, status)]`."""
+    there is nothing to do costs the same as one that helps. An owner who has picked steps for
+    their own message gets one by the same rules. Returns `[(name, status)]`."""
     now = timezone.localtime(now or timezone.now())
     due, why = due_now(now)
     if not due:
@@ -317,14 +318,16 @@ def send_daily_work(now=None):
             return [("—", "WhatsApp has not approved the work message yet.")]
     day = now.date()
     roster, handled = services.roster_for(day), services.daily_work_for(day)
+    people = [(worker, roster.get(worker.id, [])) for worker in services.workers().order_by("name")]
+    people += [(owner, services.owner_steps(owner)) for owner in services.owners().order_by("name")]
     results = []
-    for worker in services.workers().order_by("name"):
+    for worker, steps in people:
         record = handled.get(worker.id)
         retry = record is not None and (record.status == DailyWork.NO_PHONE
                                          or (record.status == DailyWork.FAILED and record.attempts < WORK_TRIES))
         if record is not None and not retry:
             continue
-        status, detail = _send_work(worker, roster.get(worker.id, []), day)
+        status, detail = _send_work(worker, steps, day)
         DailyWork.objects.update_or_create(day=day, user=worker, defaults={
             "status": status, "detail": detail[:300], "at": timezone.now(),
             "attempts": (record.attempts if record else 0) + (status == DailyWork.FAILED)})
