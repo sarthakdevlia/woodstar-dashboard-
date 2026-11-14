@@ -15,7 +15,7 @@ from .permissions import check_chats
 from .responses import fail, ok
 from .serializers import (
     DutySerializer, JobCreateSerializer, JobUpdateSerializer, MessageSerializer, PurchaseSerializer, ReplySerializer,
-    DeliveredSerializer, SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
+    DeliverySerializer, SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
     WordingSerializer, WorkScheduleSerializer, job_to_dict, me_to_dict, staff_to_dict, worker_to_dict,
 )
 from .stages import STAGE_KEYS, WORKER
@@ -33,7 +33,8 @@ def _validated(serializer_class, data, **kwargs):
 
 
 def _job_detail(request, number):
-    job = Job.objects.prefetch_related("ticks", "items__purchase__supplier").get(number=number)
+    job = Job.objects.prefetch_related("ticks", "items__purchase__supplier", "items__delivery_lines",
+                                       "deliveries__lines").get(number=number)
     return job_to_dict(job, request.user, detail=True)
 
 
@@ -65,7 +66,7 @@ def _team():
 
 
 def _jobs(request):
-    qs = Job.objects.prefetch_related("ticks", "items__purchase__supplier")
+    qs = Job.objects.prefetch_related("ticks", "items__purchase__supplier", "items__delivery_lines")
     if request.query_params.get("scope") != "all":
         cutoff = timezone.now() - timedelta(days=DELIVERED_VISIBLE_DAYS)
         old = StageTick.objects.filter(job=OuterRef("pk"), stage=STAGE_KEYS[-1], done_at__lt=cutoff)
@@ -125,12 +126,32 @@ def job_message(request, number):
     return ok(_job_detail(request, number), f"Sent {what} to {job.customer_name}.")
 
 
-@api_view(["PUT"])
-def item_delivered(request, item_id):
-    """Mark one item handed to the customer ahead of the rest, or take that back."""
-    delivered = _validated(DeliveredSerializer, request.data)["delivered"]
-    number = material.set_delivered(request.user, item_id, delivered)
-    return ok(_job_detail(request, number))
+@api_view(["POST"])
+def job_deliveries(request, number):
+    """Record part of the order going to the customer, and by default tell them on WhatsApp.
+    The delivery is kept whether or not the message could go."""
+    data = _validated(DeliverySerializer, request.data)
+    delivery = material.record_delivery(request.user, number, data["lines"])
+    sent, reason = False, ""
+    if data["notify"]:
+        if not whatsapp.ready():
+            reason = "WhatsApp sending is not set up yet."
+        else:
+            job = Job.objects.prefetch_related("ticks", "items__purchase", "items__delivery_lines").get(number=number)
+            try:
+                whatsapp.send_part_delivery(job, delivery, request.user)
+                sent = True
+            except services.Denied as exc:
+                reason = str(exc)
+    detail = _job_detail(request, number)
+    detail["notice"] = {"sent": sent, "reason": reason, "asked": data["notify"]}
+    return ok(detail, "Delivery saved.")
+
+
+@api_view(["DELETE"])
+def delivery(request, delivery_id):
+    number = material.remove_delivery(request.user, delivery_id)
+    return ok(_job_detail(request, number), "Delivery removed.")
 
 
 @api_view(["PUT"])

@@ -49,6 +49,14 @@ TEMPLATE_DEFAULTS = {
         "hi": "नमस्ते {name}, {date} को {shop} में आपका काम: {duty}। आपके ऑर्डर: {orders}। "
               "काम पूरा होने पर डैशबोर्ड पर टिक करें।",
     },
+    "part": {
+        "title": "Part delivery to the customer", "to": "The customer, when part of the order is delivered and someone records it",
+        "blanks": ["name", "order", "shop", "delivered", "pending", "link"], "required": ["order", "delivered", "pending"],
+        "en": "Namaste {name}, part of your order {order} from {shop} has been delivered today: {delivered}. "
+              "Still to come: {pending}. Track it any time: {link} Thank you.",
+        "hi": "नमस्ते {name}, {shop} से आपके ऑर्डर {order} का कुछ सामान आज पहुँचा दिया गया है: {delivered}। "
+              "बाकी: {pending}। यहाँ देखें: {link} धन्यवाद।",
+    },
     "thanks": {
         "title": "Thank-you when the order is taken", "to": "The customer, by itself, the moment the order is saved",
         "blanks": ["name", "order", "link", "shop"], "required": ["order"],
@@ -64,6 +72,14 @@ TEMPLATE_DEFAULTS = {
         "hi": "नमस्ते {name}, {shop} में आपका ऑर्डर {order} अब इस स्थिति में है: {status}। यहाँ देखें: {link} धन्यवाद।",
     },
 }
+
+
+def item_name(item):
+    """An item without its quantity: 'Plywood: Austin Marine · 19 mm · 8 × 4 ft'."""
+    category = CATEGORY_BY_KEY[item.category]
+    details = [getattr(item, f) for f in category["fields"] if f != "qty"]
+    named = "" if category["key"] == "other" else f"{category['label']}: "
+    return f"{named}{' · '.join(d for d in details if d)}"
 
 
 def item_line(item):

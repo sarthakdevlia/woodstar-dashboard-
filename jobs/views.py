@@ -68,9 +68,14 @@ def app(request):
     })
 
 
+def _how_much(item):
+    gone = material.delivered_of(item)
+    return "All delivered ✓" if gone >= item.qty else f"{gone} of {item.qty} delivered" if gone else "Still to come"
+
+
 def track(request, token):
     """What the customer's link opens: no login, their order only, always the live status."""
-    job = Job.objects.prefetch_related("ticks", "items").filter(track_token=token).first()
+    job = Job.objects.prefetch_related("ticks", "items__purchase", "items__delivery_lines").filter(track_token=token).first()
     if not job:  # a wrong link, or an order the shop has deleted
         response = render(request, "track_gone.html", {"shop": SHOP}, status=404)
         response["Cache-Control"] = "no-store"
@@ -86,15 +91,15 @@ def track(request, token):
                       "at": timezone.localtime(tick.done_at) if tick else None})
     reached = [s for s in steps if s["state"] == "done"]
     items = list(job.items.all())
-    part = material.part_delivered(job)
+    part = material.is_part_delivered(job)
     response = render(request, "track.html", {
         "job": job, "steps": steps, "shop": SHOP,
         "complete": len(reached) == len(STAGES),
         "status": "Partly delivered" if part else reached[-1]["label"] if reached else STAGES[0]["label"],
         "part": part,
         "next": next((s["label"] for s in steps if s["state"] == "now"), ""),
-        # while it goes in parts, each item says whether it has reached the customer
-        "lines": [{"text": item_line(i), "delivered": bool(i.delivered_at) if part else None} for i in items],
+        # while it goes in parts, each item says how much of it has reached the customer
+        "lines": [{"text": item_line(i), "said": _how_much(i) if part else ""} for i in items],
     })
     response["Cache-Control"] = "no-store"
     return response

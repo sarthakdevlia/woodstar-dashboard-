@@ -117,14 +117,34 @@ class JobItem(models.Model):
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default=UNCHECKED, blank=True)
     # The purchase bringing it in, once one has been placed. Only for items from a supplier.
     purchase = models.ForeignKey(Purchase, null=True, blank=True, on_delete=models.SET_NULL, related_name="items")
-    # Handed to the customer ahead of the rest of the order (a part delivery). The order's own
-    # "Delivered" step is still ticked by staff once everything has gone.
-    delivered_at = models.DateTimeField(null=True, blank=True)
-    delivered_by_name = models.CharField(max_length=80, blank=True)
 
     class Meta:
         db_table = "job_items"
         ordering = ["position", "id"]
+
+
+class Delivery(models.Model):
+    """One trip's worth of an order handed to the customer: which items, how many of each. An
+    order may go in several; the order's own "Delivered" step is still ticked by staff."""
+
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="deliveries")
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    by_name = models.CharField(max_length=80)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "deliveries"
+        ordering = ["at", "id"]
+
+
+class DeliveryLine(models.Model):
+    delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE, related_name="lines")
+    item = models.ForeignKey(JobItem, on_delete=models.CASCADE, related_name="delivery_lines")
+    qty = models.PositiveIntegerField()
+
+    class Meta:
+        db_table = "delivery_lines"
+        ordering = ["id"]
 
 
 class StageTick(models.Model):

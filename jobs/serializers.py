@@ -102,7 +102,7 @@ def job_to_dict(job, user, detail=False):
         "lang": job.lang,
         "items": [
             {"id": i.id, "cat": i.category, "qty": i.qty, "source": i.source, "purchase": _purchase_of(i),
-             "delivered": {"by": i.delivered_by_name, "at": _stamp(i.delivered_at)} if i.delivered_at else None,
+             "delivered": sum(line.qty for line in i.delivery_lines.all()),
              **{f: getattr(i, f) for f in CATEGORY_BY_KEY[i.category]["fields"] if f != "qty"}}
             for i in job.items.all()
         ],
@@ -114,6 +114,10 @@ def job_to_dict(job, user, detail=False):
         data["amount"] = float(job.amount)
         data["advance"] = float(job.advance)
     if detail:
+        data["deliveries"] = [
+            {"id": d.id, "by": d.by_name, "at": _stamp(d.at),
+             "lines": [{"item_id": line.item_id, "qty": line.qty} for line in d.lines.all()]}
+            for d in job.deliveries.all()]
         entries = list(job.audit.all().order_by("-created_at", "-id")[:AUDIT_LIMIT])
         data["log"] = [{"txt": f"{e.actor_name} {audit_text(e)}", "at": _stamp(e.created_at)} for e in reversed(entries)]
     return data
@@ -139,8 +143,14 @@ class MessageSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["thanks", "update"])
 
 
-class DeliveredSerializer(serializers.Serializer):
-    delivered = serializers.BooleanField()
+class DeliveryLineSerializer(serializers.Serializer):
+    item_id = serializers.IntegerField(min_value=1)
+    qty = serializers.IntegerField(min_value=0, max_value=100000)
+
+
+class DeliverySerializer(serializers.Serializer):
+    lines = DeliveryLineSerializer(many=True, allow_empty=False, max_length=50)
+    notify = serializers.BooleanField(default=True)
 
 
 class SourceSerializer(serializers.Serializer):

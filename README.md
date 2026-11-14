@@ -117,12 +117,18 @@ are the test.
 
 ## Part deliveries
 
-An order can go out in parts. On the order, the owner or whoever is on *Dispatch* or *Delivered* that day
-presses *Mark delivered* on each item as it is handed over (audited, can be undone). While some items have
-gone and the *Delivered* step is not ticked, the order shows "Partly delivered · 4 of 5", the tracking page
-marks each item, and the customer update's status blank reads "Partly delivered: 4 of 5 items delivered.
-Still to come: … (on order)" (`material.part_delivered`) — the approved template is unchanged. Item marks
-never tick the *Delivered* step; staff tick it once everything has gone.
+An order can go out in parts, by quantity. On the order, the owner or whoever is on *Dispatch* or *Delivered*
+that day presses *Record delivery* and enters how many of each item go now (never more than is left). Each
+save is a `Delivery` with its `DeliveryLine`s, listed on the order; the owner can remove one entered by mistake.
+Under each item's quantity the order shows "25 of 40 delivered" or "All delivered ✓", and the tracking page
+does the same.
+
+With the WhatsApp tick on, the customer gets the *Part delivery* message (`part`, submitted for approval like
+the others): what went in this delivery and what is still to come, items still with a supplier marked
+"(on order)" (`material.delivery_words`). Until it is approved, the order update goes instead, its status
+reading "Partly delivered. Delivered so far: …. Still to come: …" (`material.part_delivered`). The delivery is
+saved whether or not the message goes. Deliveries never tick the *Delivered* step; staff tick it once
+everything has gone.
 
 ## Customer chats
 

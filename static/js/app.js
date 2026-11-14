@@ -83,7 +83,7 @@ const trackUrl = j => location.origin + j.track;
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (m, k) => values[k] ?? m);
 
 /* who is signed in, and what they may tick today */
-const state = {view:'board', job:null, detail:null, q:'', all:false, draft:null, lastCat:'ply', tplLang:{work:'en', thanks:'en', update:'en'}, tplDraft:{}, matTab:'check', picked:{}, placed:null};
+const state = {view:'board', job:null, detail:null, q:'', all:false, draft:null, lastCat:'ply', tplLang:{work:'en', thanks:'en', update:'en', part:'en'}, tplDraft:{}, deliver:null, dq:{}, matTab:'check', picked:{}, placed:null};
 const isOwner = () => ME.is_owner;
 const duties = id => DB.roster[id] || [];
 const myDuties = () => ME.duties || [];
@@ -97,19 +97,19 @@ function customerMessage(j){
 }
 /* An order going out in parts: some items handed over, the Delivered step not yet ticked. */
 const canDeliver = () => isOwner() || myDuties().some(k => k === 'dispatch' || k === 'delivered');
-function partOf(j){
-  const gone = j.items.filter(i => i.delivered).length;
-  return gone && gone < j.items.length && !j.stages.delivered ? {gone, total:j.items.length} : null;
-}
-function partSaid(j, hi){
-  const p = partOf(j); if (!p) return '';
-  const left = j.items.filter(i => !i.delivered), shown = left.slice(0, 5), more = left.length - shown.length;
+const leftOf = i => i.qty - (i.delivered || 0);
+const partOf = j => { const gone = j.items.reduce((n, i) => n + (i.delivered || 0), 0), all = j.items.reduce((n, i) => n + i.qty, 0);
+  return gone && gone < all && !j.stages.delivered; };
+function partSaid(j, hi){                                     // the same words the server sends (material.part_delivered)
+  if (!partOf(j)) return '';
+  const listed = parts => parts.slice(0, 5).join('; ') + (parts.length > 5 ? (hi ? ` और ${parts.length - 5} और` : ` and ${parts.length - 5} more`) : '');
   const onOrder = i => i.source === 'supplier' && !(i.purchase && i.purchase.status === 'received');
-  const list = shown.map(i => itemLine(i) + (onOrder(i) ? (hi ? ' (ऑर्डर पर)' : ' (on order)') : '')).join('; ');
-  return hi ? `आंशिक डिलीवरी: ${p.total} में से ${p.gone} सामान पहुँच गए। बाकी: ${list}${more > 0 ? ` और ${more} और` : ''}`
-    : `Partly delivered: ${p.gone} of ${p.total} items delivered. Still to come: ${list}${more > 0 ? ` and ${more} more` : ''}`;
+  const unit = i => cat(i.cat).unit;
+  const gone = listed(j.items.filter(i => i.delivered).map(i => hi ? `${itemName(i)} — ${i.qty} में से ${i.delivered} ${unit(i)}` : `${itemName(i)} — ${i.delivered} of ${i.qty} ${unit(i)}`));
+  const left = listed(j.items.filter(i => leftOf(i) > 0).map(i => `${itemName(i)} — ${leftOf(i)} ${unit(i)}` + (onOrder(i) ? (hi ? ' (ऑर्डर पर)' : ' (on order)') : '')));
+  return hi ? `आंशिक डिलीवरी। अब तक पहुँचा: ${gone}। बाकी: ${left}` : `Partly delivered. Delivered so far: ${gone}. Still to come: ${left}`;
 }
-const partPill = j => { const p = partOf(j); return p ? `<span class="pill warn">Partly delivered · ${p.gone} of ${p.total}</span>` : ''; };
+const partPill = j => partOf(j) ? '<span class="pill warn">Partly delivered</span>' : '';
 const waCustomer = j => `https://wa.me/91${j.customer.phone}?text=${encodeURIComponent(customerMessage(j))}`;
 /* The WhatsApp button on an order. With the shop's own number connected it sends the update
    from that number; until then it opens WhatsApp on this phone with the message written. */
@@ -325,16 +325,19 @@ function viewJob(){
   }).join('');
   const rows = j.items.map(i => { const c = cat(i.cat), [tone, said] = itemState(i);
     const marks = materialAllowed() && !i.purchase ? `<span class="srcbtns">${SOURCES.filter(([k]) => k && k !== i.source).map(([k, t]) => `<button class="btn btn--sm" data-src="${i.id}:${k}">${t}</button>`).join('')}</span>` : '';
-    const gone = i.delivered ? `<span class="pill ok" title="${esc(i.delivered.by)} · ${esc(when(i.delivered.at))}">Delivered</span>${canDeliver() ? ` <button class="btn btn--sm btn--ghost" data-deliv="${i.id}:0">Undo</button>` : ''}`
-      : canDeliver() && !j.stages.delivered ? `<button class="btn btn--sm" data-deliv="${i.id}:1">Mark delivered</button>` : '<span class="muted">—</span>';
-    return `<tr><td>${c.label}</td><td>${esc(i.brand || '—')}</td><td>${esc(i.thickness || '—')}</td><td>${esc(i.size || i.pack || '—')}</td><td class="mono"><b>${i.qty}</b> ${c.unit}</td><td><span class="pill ${tone}">${esc(said)}</span>${marks}</td><td>${gone}</td></tr>`; }).join('');
+    const gone = !i.delivered ? '' : i.delivered >= i.qty ? '<div class="pill ok" style="margin-top:4px">All delivered ✓</div>' : `<div class="pill warn" style="margin-top:4px">${i.delivered} of ${i.qty} delivered</div>`;
+    return `<tr><td>${c.label}</td><td>${esc(i.brand || '—')}</td><td>${esc(i.thickness || '—')}</td><td>${esc(i.size || i.pack || '—')}</td><td class="mono"><b>${i.qty}</b> ${c.unit}${gone}</td><td><span class="pill ${tone}">${esc(said)}</span>${marks}</td></tr>`; }).join('');
+  const someLeft = j.items.some(i => leftOf(i) > 0), unitOf = i => cat(i.cat).unit;
+  const deliveries = (j.deliveries || []).slice().reverse().map(dv => `<li><span><b>${esc(when(dv.at))}</b> · ${esc(dv.by)}<br>${dv.lines.map(l => { const it = j.items.find(i => i.id === l.item_id); return it ? `${esc(itemName(it))} — ${l.qty} ${unitOf(it)}` : ''; }).filter(Boolean).join('<br>')}</span>
+      ${isOwner() ? `<button class="btn btn--sm btn--ghost" data-delrm="${dv.id}">Remove</button>` : ''}</li>`).join('');
   return `<div class="row between"><div><p class="tag" style="margin:0"><a href="#list" data-view="list" style="text-decoration:none">← All orders</a></p>
       <h1 class="h1">${j.no} · ${esc(j.customer.name)} ${partPill(j)}</h1><p class="sub">Received ${when(j.createdAt)} · ${esc(j.mode)} · promised ${new Date(j.due).toLocaleDateString('en-IN', {weekday:'short', day:'numeric', month:'short'})}</p></div>
     <div class="row">${waButton(j)}${canEdit() ? `<button class="btn" data-editjob="${j.no}">Edit order</button>` : ''}<button class="btn" data-print="${j.no}">Print order</button><a class="btn" href="${esc(j.track)}" target="_blank" rel="noopener">See what the customer sees</a></div></div>
   <div class="card sec" style="margin-top:16px"><div class="row between" style="margin-bottom:12px"><b>Process</b><span class="muted" style="font-size:12.5px">Each step is ticked by whoever has that duty today, in order. The customer's tracking page follows every tick.</span></div><div class="stages">${tiles}</div></div>
   <div class="detail">
-    <div class="card"><div class="sec row between"><b>Items</b><span class="muted" style="font-size:12.5px">Material: ${esc(materialSummary(j))}${materialAllowed() ? ' · <a href="#material" data-view="material">Material ordered</a>' : ''}</span></div><div style="overflow-x:auto"><table class="items"><thead><tr><th>Category</th><th>Brand</th><th>Thickness</th><th>Size / pack</th><th>Quantity</th><th>Material</th><th>Delivered</th></tr></thead><tbody>${rows}</tbody></table></div>
-      ${canDeliver() && !j.stages.delivered ? '<p class="muted" style="font-size:12.5px;margin:10px 0 0">Going out in parts? Mark each item as it is handed over, then send the customer an update — it says what has come and what is still to come. Tick "Delivered" above once everything has gone.</p>' : ''}
+    <div class="card"><div class="sec row between"><b>Items</b><span class="muted" style="font-size:12.5px">Material: ${esc(materialSummary(j))}${materialAllowed() ? ' · <a href="#material" data-view="material">Material ordered</a>' : ''}</span></div><div style="overflow-x:auto"><table class="items"><thead><tr><th>Category</th><th>Brand</th><th>Thickness</th><th>Size / pack</th><th>Quantity</th><th>Material</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${canDeliver() && !j.stages.delivered && someLeft ? `<div class="sec row between" style="gap:10px"><span class="muted" style="font-size:12.5px">Going out in parts? Record how many of each item go now; the customer is told what came and what is still to come. Tick "Delivered" above once everything has gone.</span><button class="btn btn--dark btn--sm" data-delopen>Record delivery</button></div>` : ''}
+      ${deliveries ? `<div class="sec"><span class="tag">Deliveries</span><ul class="audit">${deliveries}</ul></div>` : ''}
       ${j.notes ? `<div class="sec"><span class="tag">Notes</span><p style="margin:6px 0 0">${esc(j.notes)}</p></div>` : ''}
       <div class="sec"><span class="tag">What the customer is sent</span><div class="bubble">${esc(customerMessage(j))}<small>WhatsApp · order update · ${j.lang === 'hi' ? 'Hindi' : 'English'}</small></div>
         ${waReady() ? `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Goes from the shop's WhatsApp number when you press the green button. Nothing is sent by itself except the thank-you when the order is saved.</p>
@@ -347,7 +350,20 @@ function viewJob(){
       <div class="sec"><span class="tag">Audit trail</span><ul class="audit">${log ? log.slice().reverse().map(l => `<li><span>${esc(l.txt)}</span><span>${when(l.at)}</span></li>`).join('') : '<li class="muted">Loading…</li>'}</ul></div>
     </div>
   </div>
-  ${isOwner() ? `<div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn btn--sm" data-deljob="${j.no}" style="color:var(--bad);border-color:var(--bad)">Delete order</button></div>` : ''}`;
+  ${isOwner() ? `<div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn btn--sm" data-deljob="${j.no}" style="color:var(--bad);border-color:var(--bad)">Delete order</button></div>` : ''}
+  ${state.deliver === j.no ? deliverBox(j) : ''}`;
+}
+function deliverBox(j){
+  const open = j.items.filter(i => leftOf(i) > 0);
+  return `<div class="dlg" data-delcancel><div class="dlg__box" role="dialog" aria-label="Record delivery">
+    <div class="row between"><div><b style="font-size:17px">Record delivery · ${j.no}</b><div class="muted">${esc(j.customer.name)} — how many of each item are going now?</div></div><button class="x" data-delcancel aria-label="Close">×</button></div>
+    <div style="overflow-x:auto;margin-top:12px"><table class="items"><thead><tr><th>Item</th><th>Ordered</th><th>Delivered so far</th><th>Going now</th></tr></thead><tbody>
+    ${open.map(i => `<tr><td>${esc(itemName(i))}</td><td class="mono">${i.qty} ${cat(i.cat).unit}</td><td class="mono">${i.delivered || 0}</td>
+      <td><span class="qty"><input type="number" min="0" max="${leftOf(i)}" inputmode="numeric" data-dq="${i.id}" value="${esc(state.dq[i.id] ?? '')}" placeholder="0" style="width:84px"><span>of ${leftOf(i)}</span></span> <button class="btn btn--sm btn--ghost" data-dqall="${i.id}:${leftOf(i)}">All</button></td></tr>`).join('')}
+    </tbody></table></div>
+    <label class="row" style="margin-top:14px;gap:8px;font-weight:600"><input type="checkbox" id="dq-notify" ${waReady() ? 'checked' : 'disabled'}> Send the customer a WhatsApp message${waReady() ? '' : " (the shop's number is not connected)"}</label>
+    <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn" data-delcancel>Cancel</button><button class="btn btn--gold" data-delsave="${j.no}">Save delivery</button></div>
+  </div></div>`;
 }
 
 /* ---- new order */
@@ -437,6 +453,10 @@ async function createJob(btn){
 const SOURCES = [['', 'Not checked'], ['stock', 'In stock'], ['supplier', 'On order']];
 const materialAllowed = () => !!(DB.material && DB.material.allowed);
 const openJobs = () => DB.jobs.filter(j => !j.stages.delivered);
+function itemName(i){
+  const c = cat(i.cat), details = c.fields.filter(f => f !== 'qty').map(f => i[f]).filter(Boolean);
+  return `${i.cat === 'other' ? '' : c.label + ': '}${details.join(' · ')}`;
+}
 function itemLine(i){
   const c = cat(i.cat), details = c.fields.filter(f => f !== 'qty').map(f => i[f]).filter(Boolean);
   return `${i.cat === 'other' ? '' : c.label + ': '}${details.join(' · ')} × ${i.qty} ${c.unit}`;
@@ -585,8 +605,9 @@ function checkWording(key, text){
   return '';
 }
 const tplSample = () => ({name:'Ramesh', date:new Date().toLocaleDateString('en-IN', {day:'numeric', month:'long'}), duty:'Order material from suppliers', orders:'WS-1045 Priya Agarwal; WS-1046 Suresh Kumawat', shop:SHOP.name,
-  order:'WS-1043', status:'Material received', link:location.origin + '/t/…'});
-const SENT_BY_NUMBER = ['thanks', 'update', 'work'];             // these go from the shop's number, so WhatsApp must approve them
+  order:'WS-1043', status:'Material received', link:location.origin + '/t/…',
+  delivered:'Plywood: Excelent · 12 mm · 7 × 3 ft — 40 of 70 sheets', pending:'Plywood: Excelent · 12 mm · 7 × 3 ft — 30 sheets; Laminate: Liner o/w · 0.92 mm — 50 sheets (on order)'});
+const SENT_BY_NUMBER = ['thanks', 'update', 'work', 'part'];             // these go from the shop's number, so WhatsApp must approve them
 const APPROVAL = {not_submitted:['warn', 'Not sent for approval'], pending:['info', "Waiting for WhatsApp's approval"], approved:['ok', 'Approved by WhatsApp'],
   rejected:['bad', 'Rejected by WhatsApp'], failed:['bad', 'Could not be submitted']};
 function viewMessages(){
@@ -623,7 +644,7 @@ function viewMessages(){
         ${wa.via_assistant || wa.replies_on ? '<span class="pill ok">On</span>' : `<button class="btn btn--dark btn--sm" data-wareplies ${wa.can_reply ? '' : 'disabled title="Needs WHATSAPP_WEBHOOK_SECRET in the service settings"'}>Switch on</button>`}</div></div>`;
   return `<h1 class="h1">WhatsApp messages</h1><p class="sub">The messages the dashboard writes. Words in {curly brackets} are filled in for each person.</p>
   ${top}
-  ${block('thanks')}${block('update')}${block('work')}`;
+  ${block('thanks')}${block('update')}${block('part')}${block('work')}`;
 }
 
 /* ---- staff & logins (owner) */
@@ -693,6 +714,7 @@ function fromHash(){
 $('#q').addEventListener('input', e => { state.q = e.target.value; if (!['board', 'list'].includes(state.view)) state.view = 'list'; render(); });
 document.addEventListener('input', e => {
   if (e.target.id === 'chat-reply') { chat.draft = e.target.value; return; }
+  if (e.target.dataset.dq) { state.dq[e.target.dataset.dq] = e.target.value; return; }   // kept across a background repaint
   const key = e.target.dataset.tpl; if (!key) return;                       // live preview while the wording is typed
   const lang = state.tplLang[key], saved = wording(key, lang); state.tplDraft[key + lang] = e.target.value;
   $(`[data-tplerr="${key}"]`).textContent = checkWording(key, e.target.value);
@@ -708,17 +730,33 @@ document.addEventListener('change', e => {
   patchStaff(+id, {[field]:value});
 });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob],[data-deliv]');
+  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob],[data-delopen],[data-delcancel],[data-delsave],[data-dqall],[data-delrm]');
   if (!t) return;
   const d = t.dataset;
   if (d.view) { e.preventDefault(); readDraft(); return go(d.view); }
   if ('autoon' in d) return saveAuto({on:!DB.auto.on});
   if (d.autoday) { const n = +d.autoday, days = DB.auto.days.includes(n) ? DB.auto.days.filter(x => x !== n) : [...DB.auto.days, n].sort(); return saveAuto({days}); }
   if (d.mattab) { e.preventDefault(); state.matTab = d.mattab; state.placed = null; return render(); }
-  if (d.deliv) {
-    const [id, on] = d.deliv.split(':'); t.disabled = true;
-    await materialCall('PUT', `items/${id}/delivered/`, {delivered:on === '1'}, on === '1' ? 'Marked delivered.' : 'Delivery taken back.');
-    return render();
+  if ('delopen' in d) { state.deliver = currentJob().no; state.dq = {}; return render(); }
+  if ('delcancel' in d) { if (e.target !== t) return; state.deliver = null; return render(); }   // a click inside the box is not a click on its backdrop
+  if (d.dqall) { const [id, n] = d.dqall.split(':'); $(`[data-dq="${id}"]`).value = state.dq[id] = n; return; }
+  if (d.delsave) {
+    const lines = [...document.querySelectorAll('[data-dq]')].map(inp => ({item_id:+inp.dataset.dq, qty:Math.max(0, Math.round(+inp.value || 0))})).filter(l => l.qty);
+    if (!lines.length) return toast('Enter how many of each item are going now.', true);
+    t.disabled = true;
+    try {
+      const j = await api('POST', `jobs/${d.delsave.replace(/\D/g, '')}/deliveries/`, {lines, notify:!!($('#dq-notify') || {}).checked});
+      takeJob(j); state.deliver = null;
+      const n = j.notice || {};
+      toast(!n.asked ? 'Delivery saved.' : n.sent ? `Delivery saved — ${j.customer.name} told on WhatsApp.` : `Delivery saved. WhatsApp not sent: ${n.reason}`, n.asked && !n.sent);
+      render(); refresh(true);
+    } catch (err) { t.disabled = false; toast(firstError(err), true); }
+    return;
+  }
+  if (d.delrm) {
+    if (!confirm('Remove this delivery? Its quantities go back to "still to come". The customer is not told.')) return;
+    try { takeJob(await api('DELETE', `deliveries/${d.delrm}/`)); toast('Delivery removed.'); render(); } catch (err) { toast(firstError(err), true); }
+    return;
   }
   if (d.src) {
     const [id, source] = d.src.split(':'); t.disabled = true;

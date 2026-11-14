@@ -20,7 +20,7 @@
         {% endfor %}
       </ul>
       <div style="border-top:1px solid var(--line);padding-top:12px;margin-top:4px"><span class="tag">Your order</span>
-        <ul style="margin:8px 0 0;padding-left:18px;font-size:13px">{% for line in lines %}<li>{{ line.text }}{% if line.delivered %} <b style="color:var(--ok)">✓ Delivered</b>{% elif line.delivered is False %} <span class="muted">· Still to come</span>{% endif %}</li>{% endfor %}</ul>
+        <ul style="margin:8px 0 0;padding-left:18px;font-size:13px">{% for line in lines %}<li>{{ line.text }}{% if line.said %} <b style="color:{% if line.said == 'Still to come' %}var(--ink-3){% else %}var(--ok){% endif %}">· {{ line.said }}</b>{% endif %}</li>{% endfor %}</ul>
       </div>
       <div class="row" style="margin-top:16px">
         <a class="btn btn--dark btn--sm" href="tel:+{{ shop.whatsapp }}">Call WoodStar</a>

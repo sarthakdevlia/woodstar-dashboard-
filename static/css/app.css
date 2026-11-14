@@ -272,3 +272,8 @@ main.login{max-width:none;margin:0;min-height:100vh;display:grid;place-items:cen
 /* the customer's tracking page */
 .trackpage{padding:22px 14px 40px}
 .trackpage .foot{text-align:center;color:var(--ink-3);font-size:12.5px;margin-top:14px}
+
+/* a box over the page: recording a delivery */
+.dlg{position:fixed;inset:0;z-index:50;background:rgba(20,16,12,.45);display:grid;place-items:center;padding:16px}
+.dlg__box{background:#fff;border-radius:18px;width:100%;max-width:680px;max-height:90vh;overflow:auto;padding:20px 22px;box-shadow:0 30px 70px -30px rgba(0,0,0,.5)}
+.dlg__box .x{border:0;background:none;font-size:24px;line-height:1;color:var(--ink-3);cursor:pointer}

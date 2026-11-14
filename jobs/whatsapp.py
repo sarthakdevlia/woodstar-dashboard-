@@ -30,19 +30,24 @@ from .whatsapp_client import WEBHOOK_SECRET_HEADER, WhatsAppClient, WhatsAppSend
 log = logging.getLogger(__name__)
 
 # The messages sent through the API, and so needing approval.
-TEMPLATE_KEYS = ("thanks", "update", "work")
+TEMPLATE_KEYS = ("thanks", "update", "work", "part")
 LANGS = ("en", "hi")
 BLANK = re.compile(r"\{(\w+)\}")
 # What WhatsApp's reviewer sees in place of each blank.
 SAMPLE = {
     "en": {"name": "Ramesh Gupta", "order": "WS-1043", "status": "Material received", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"],
            "date": "4 November", "duty": "Deliver and get it signed",
-           "orders": "WS-1045 Priya Agarwal; WS-1046 Suresh Kumawat"},
+           "orders": "WS-1045 Priya Agarwal; WS-1046 Suresh Kumawat",
+           "delivered": "Plywood: Excelent · 12 mm · 7 × 3 ft — 40 of 70 sheets",
+           "pending": "Plywood: Excelent · 12 mm · 7 × 3 ft — 30 sheets; Laminate: Liner o/w · 0.92 mm — 50 sheets (on order)"},
     "hi": {"name": "रमेश गुप्ता", "order": "WS-1043", "status": "माल गोदाम में आ गया", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"],
            "date": "4 नवंबर", "duty": "डिलीवरी देना और साइन लेना",
-           "orders": "WS-1045 प्रिया अग्रवाल; WS-1046 सुरेश कुमावत"},
+           "orders": "WS-1045 प्रिया अग्रवाल; WS-1046 सुरेश कुमावत",
+           "delivered": "Plywood: Excelent · 12 mm · 7 × 3 ft — 70 में से 40 sheets",
+           "pending": "Plywood: Excelent · 12 mm · 7 × 3 ft — 30 sheets; Laminate: Liner o/w · 0.92 mm — 50 sheets (ऑर्डर पर)"},
 }
-WHAT = {"thanks": "the thank-you message", "update": "an order update", "work": "the daily work message"}
+WHAT = {"thanks": "the thank-you message", "update": "an order update", "work": "the daily work message",
+        "part": "the part-delivery message"}
 
 # The morning message: a worker sees at most this many orders by number, then "and N more".
 WORK_LIST_MAX = 8
@@ -253,6 +258,31 @@ def send_to_customer(job, kind, actor=None):
         raise Denied(f"WhatsApp did not send it: {str(exc)[:200]}") from exc
     AuditEntry.objects.create(job=job, actor=who, actor_name=who_name, action=AuditEntry.MESSAGED, detail=what)
     return what
+
+
+def send_part_delivery(job, delivery, actor):
+    """Tell the customer what went in `delivery` and what is still to come, from the shop's
+    number. Until WhatsApp approves the part-delivery message, the order update goes instead:
+    its status then reads "Partly delivered. Delivered so far: … Still to come: …"."""
+    _require_ready()
+    row = approved_row("part", job.lang)
+    if row is None and WhatsAppTemplate.objects.filter(key="part", status=WhatsAppTemplate.PENDING).exists():
+        refresh()
+        row = approved_row("part", job.lang)
+    if row is None:
+        return send_to_customer(job, "update", actor)
+    values = {"name": job.customer_name, "order": job.code, "link": job.track_token, "shop": SHOP["name"],
+              **material.delivery_words(job, delivery, hindi=row.lang == "hi")}
+    try:
+        client().send_template(settings.WHATSAPP_APP_ID, "91" + job.customer_phone, row.element_name, row.lang,
+                               [_param(values[name]) for name in row.params.split(",") if name])
+    except WhatsAppSendError as exc:
+        log.warning("part delivery to %s not sent: %s", job.code, exc)
+        AuditEntry.objects.create(job=job, actor=actor, actor_name=actor.name, action=AuditEntry.MESSAGE_FAILED,
+                                  detail=f"{WHAT['part']}: {str(exc)[:180]}")
+        raise Denied(f"WhatsApp did not send it: {str(exc)[:200]}") from exc
+    AuditEntry.objects.create(job=job, actor=actor, actor_name=actor.name, action=AuditEntry.MESSAGED, detail=WHAT["part"])
+    return WHAT["part"]
 
 
 def send_thanks(job):

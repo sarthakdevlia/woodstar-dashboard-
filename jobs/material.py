@@ -12,8 +12,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .catalog import item_line
-from .models import AuditEntry, JobItem, Purchase, Supplier
+from .catalog import CATEGORY_BY_KEY, item_line, item_name
+from .models import AuditEntry, Delivery, DeliveryLine, Job, JobItem, Purchase, Supplier
 from .permissions import check_delivery, check_material
 from .services import Denied, duties_of
 
@@ -56,46 +56,108 @@ def set_source(user, item_id, source):
     return item.job.number
 
 
+# ---------------------------------------------------------------- deliveries, in parts
+
+LISTED = 5  # items named in one sentence to the customer; the tracking page shows them all
+
+
+def delivered_of(item):
+    """How many of this item have reached the customer, over all deliveries."""
+    return sum(line.qty for line in item.delivery_lines.all())
+
+
+def _unit(item):
+    return CATEGORY_BY_KEY[item.category]["unit"]
+
+
 @transaction.atomic
-def set_delivered(user, item_id, delivered):
-    """Mark one item handed to the customer, or take that back. Returns its order's number.
-    It never ticks the order's "Delivered" step: staff tick that once everything has gone."""
+def record_delivery(user, job_number, lines):
+    """Record what is going to the customer now: `lines` is [{"item_id", "qty"}]. Each quantity
+    is at most what is still to come. Never ticks the order's "Delivered" step."""
     reason = check_delivery(user.is_owner, duties_of(user))
     if reason:
         raise Denied(reason)
-    item = JobItem.objects.select_for_update().get(pk=item_id)
-    if bool(item.delivered_at) == delivered:
-        return item.job.number
-    item.delivered_at, item.delivered_by_name = (timezone.now(), user.name) if delivered else (None, "")
-    item.save(update_fields=["delivered_at", "delivered_by_name"])
-    _audit(item, user, f"{'delivered' if delivered else 'took back the delivery of'} {item_line(item)}")
-    return item.job.number
+    job = Job.objects.select_for_update().get(number=job_number)
+    items = {item.id: item for item in job.items.prefetch_related("delivery_lines")}
+    going = []
+    for line in lines:
+        if not line["qty"]:
+            continue
+        item = items.get(line["item_id"])
+        if item is None:
+            raise Denied("Some of those items are no longer on the order. Refresh and try again.")
+        left = item.qty - delivered_of(item)
+        if line["qty"] > left:
+            raise Denied(f"Only {left} {_unit(item)} of {item_name(item)} are left to deliver.")
+        going.append((item, line["qty"]))
+    if not going:
+        raise Denied("Enter how many of each item are going now.")
+    delivery = Delivery.objects.create(job=job, by=user, by_name=user.name)
+    DeliveryLine.objects.bulk_create([DeliveryLine(delivery=delivery, item=item, qty=qty) for item, qty in going])
+    said = "; ".join(f"{item_name(item)} — {qty} of {item.qty} {_unit(item)}" for item, qty in going)
+    AuditEntry.objects.create(job=job, actor=user, actor_name=user.name, action=AuditEntry.MATERIAL, detail=f"delivered {said}"[:255])
+    return delivery
 
 
-ITEMS_LISTED = 5  # in the customer's message; the tracking page shows them all
+@transaction.atomic
+def remove_delivery(user, delivery_id):
+    """Take back a delivery recorded by mistake. Returns its order's number."""
+    if not user.is_owner:
+        raise Denied("Only the owner can remove a delivery.")
+    delivery = Delivery.objects.select_related("job").get(pk=delivery_id)
+    when = timezone.localtime(delivery.at)
+    AuditEntry.objects.create(job=delivery.job, actor=user, actor_name=user.name, action=AuditEntry.MATERIAL,
+                              detail=f"removed the delivery of {when.day} {when:%b}, {when:%I:%M %p}")
+    number = delivery.job.number
+    delivery.delete()
+    return number
+
+
+def _listed(parts, hindi):
+    more = len(parts) - LISTED
+    text = "; ".join(parts[:LISTED])
+    if more > 0:
+        text += f" और {more} और" if hindi else f" and {more} more"
+    return text
+
+
+def delivery_words(job, delivery=None, hindi=False):
+    """{"delivered", "pending"} as the customer reads them: what went in `delivery` (or, with
+    none, everything so far), e.g. "Plywood: Excelent · 12 mm · 7 × 3 ft — 40 of 70 sheets",
+    and what is still to come, e.g. "… — 30 sheets; Laminate: … — 50 sheets (on order)"."""
+    items = list(job.items.all())
+    if delivery is not None:
+        went = [(line.item, line.qty) for line in delivery.lines.select_related("item")]
+    else:
+        went = [(item, delivered_of(item)) for item in items if delivered_of(item)]
+    of = (lambda i, q: f"{item_name(i)} — {i.qty} में से {q} {_unit(i)}") if hindi else (lambda i, q: f"{item_name(i)} — {q} of {i.qty} {_unit(i)}")
+
+    def still(item):
+        left = item.qty - delivered_of(item)
+        on_order = item.source == JobItem.SUPPLIER and not (item.purchase and item.purchase.status == Purchase.RECEIVED)
+        return f"{item_name(item)} — {left} {_unit(item)}" + ((" (ऑर्डर पर)" if hindi else " (on order)") if on_order else "")
+
+    pending = [still(i) for i in items if i.qty > delivered_of(i)]
+    nothing = "कुछ नहीं, आपका पूरा ऑर्डर पहुँच गया" if hindi else "nothing, your whole order has reached you"
+    return {"delivered": _listed([of(i, q) for i, q in went], hindi), "pending": _listed(pending, hindi) or nothing}
+
+
+def is_part_delivered(job):
+    """Some of the order has reached the customer, some has not, and the Delivered step is not ticked."""
+    items = list(job.items.all())
+    gone = sum(delivered_of(i) for i in items)
+    return 0 < gone < sum(i.qty for i in items) and not any(t.stage == "delivered" for t in job.ticks.all())
 
 
 def part_delivered(job, hindi=False):
-    """What the customer is told while only some items have gone, e.g. "Partly delivered: 4 of 5
-    items delivered. Still to come: Laminate: Hilaxe · 0.8 mm × 7 sheets (on order)". None
-    when nothing or everything has gone, or once the order's Delivered step is ticked."""
-    items = list(job.items.all())
-    gone = [i for i in items if i.delivered_at]
-    if not gone or len(gone) == len(items) or any(t.stage == "delivered" for t in job.ticks.all()):
+    """The order's status while it goes in parts, for an order update or a customer who asks:
+    "Partly delivered. Delivered so far: …. Still to come: …". None otherwise."""
+    if not is_part_delivered(job):
         return None
-    left = [i for i in items if not i.delivered_at]
-
-    def line(item):
-        on_order = item.source == JobItem.SUPPLIER and not (item.purchase and item.purchase.status == Purchase.RECEIVED)
-        return item_line(item) + ((" (ऑर्डर पर)" if hindi else " (on order)") if on_order else "")
-
-    listed = "; ".join(line(i) for i in left[:ITEMS_LISTED])
-    more = len(left) - ITEMS_LISTED
+    words = delivery_words(job, hindi=hindi)
     if hindi:
-        listed += f" और {more} और" if more > 0 else ""
-        return f"आंशिक डिलीवरी: {len(items)} में से {len(gone)} सामान पहुँच गए। बाकी: {listed}"
-    listed += f" and {more} more" if more > 0 else ""
-    return f"Partly delivered: {len(gone)} of {len(items)} items delivered. Still to come: {listed}"
+        return f"आंशिक डिलीवरी। अब तक पहुँचा: {words['delivered']}। बाकी: {words['pending']}"
+    return f"Partly delivered. Delivered so far: {words['delivered']}. Still to come: {words['pending']}"
 
 
 # ---------------------------------------------------------------- suppliers
