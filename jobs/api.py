@@ -15,7 +15,7 @@ from .permissions import check_chats
 from .responses import fail, ok
 from .serializers import (
     DutySerializer, JobCreateSerializer, JobUpdateSerializer, MessageSerializer, PurchaseSerializer, ReplySerializer,
-    SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
+    DeliveredSerializer, SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
     WordingSerializer, WorkScheduleSerializer, job_to_dict, me_to_dict, staff_to_dict, worker_to_dict,
 )
 from .stages import STAGE_KEYS, WORKER
@@ -123,6 +123,14 @@ def job_message(request, number):
     job = Job.objects.prefetch_related("ticks").get(number=number)
     what = whatsapp.send_to_customer(job, kind, actor=request.user)
     return ok(_job_detail(request, number), f"Sent {what} to {job.customer_name}.")
+
+
+@api_view(["PUT"])
+def item_delivered(request, item_id):
+    """Mark one item handed to the customer ahead of the rest, or take that back."""
+    delivered = _validated(DeliveredSerializer, request.data)["delivered"]
+    number = material.set_delivered(request.user, item_id, delivered)
+    return ok(_job_detail(request, number))
 
 
 @api_view(["PUT"])

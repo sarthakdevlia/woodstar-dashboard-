@@ -117,6 +117,10 @@ class JobItem(models.Model):
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default=UNCHECKED, blank=True)
     # The purchase bringing it in, once one has been placed. Only for items from a supplier.
     purchase = models.ForeignKey(Purchase, null=True, blank=True, on_delete=models.SET_NULL, related_name="items")
+    # Handed to the customer ahead of the rest of the order (a part delivery). The order's own
+    # "Delivered" step is still ticked by staff once everything has gone.
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    delivered_by_name = models.CharField(max_length=80, blank=True)
 
     class Meta:
         db_table = "job_items"

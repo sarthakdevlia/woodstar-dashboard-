@@ -102,6 +102,7 @@ def job_to_dict(job, user, detail=False):
         "lang": job.lang,
         "items": [
             {"id": i.id, "cat": i.category, "qty": i.qty, "source": i.source, "purchase": _purchase_of(i),
+             "delivered": {"by": i.delivered_by_name, "at": _stamp(i.delivered_at)} if i.delivered_at else None,
              **{f: getattr(i, f) for f in CATEGORY_BY_KEY[i.category]["fields"] if f != "qty"}}
             for i in job.items.all()
         ],
@@ -136,6 +137,10 @@ class SentSerializer(serializers.Serializer):
 
 class MessageSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["thanks", "update"])
+
+
+class DeliveredSerializer(serializers.Serializer):
+    delivered = serializers.BooleanField()
 
 
 class SourceSerializer(serializers.Serializer):

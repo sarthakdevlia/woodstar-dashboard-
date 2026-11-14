@@ -21,7 +21,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from .catalog import SHOP, TEMPLATE_DEFAULTS
-from . import services
+from . import material, services
 from .models import AuditEntry, DailyWork, IncomingLink, IncomingMessage, Job, WhatsAppTemplate, WorkSent
 from .services import Denied, check_wording, wordings
 from .stages import STAGE_KEYS, STAGES
@@ -226,8 +226,8 @@ def _reached(job):
 
 def _values(job, lang):
     stage = _reached(job)
-    return {"name": job.customer_name, "order": job.code, "link": job.track_token, "shop": SHOP["name"],
-            "status": stage["labelHi"] if lang == "hi" else stage["label"]}
+    status = material.part_delivered(job, lang == "hi") or (stage["labelHi"] if lang == "hi" else stage["label"])
+    return {"name": job.customer_name, "order": job.code, "link": job.track_token, "shop": SHOP["name"], "status": status}
 
 
 def send_to_customer(job, kind, actor=None):
@@ -242,7 +242,7 @@ def send_to_customer(job, kind, actor=None):
     if row is None:
         raise Denied("WhatsApp has not approved this message yet. The owner can check it under WhatsApp messages.")
     values = _values(job, row.lang)
-    what = WHAT[kind] + (f" ({_reached(job)['label']})" if kind == "update" else "")
+    what = WHAT[kind] + (f" ({'Partly delivered' if material.part_delivered(job) else _reached(job)['label']})" if kind == "update" else "")
     try:
         client().send_template(settings.WHATSAPP_APP_ID, "91" + job.customer_phone, row.element_name, row.lang,
                                [_param(values[name]) for name in row.params.split(",") if name])
@@ -418,6 +418,9 @@ def _job_lines(job, hindi):
         on = _day(timezone.localtime(ticks[STAGE_KEYS[-1]].done_at))
         return f"*{job.code}* — {label} ✓ ({on})\n{link}"
     following = next(s for s in STAGES if s["key"] not in ticks)
+    part = material.part_delivered(job, hindi)
+    if part:
+        return f"*{job.code}* — {part}\n{link}"
     if hindi:
         return f"*{job.code}* — {label} ✓\nअगला कदम: {following['labelHi']} · वादा: {_day(job.due)}\n{link}"
     return f"*{job.code}* — {label} ✓\nNext: {following['label']} · promised by {_day(job.due)}\n{link}"

@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from .catalog import item_line
 from .models import AuditEntry, JobItem, Purchase, Supplier
-from .permissions import check_material
+from .permissions import check_delivery, check_material
 from .services import Denied, duties_of
 
 SUPPLIERS_MAX = 200
@@ -54,6 +54,48 @@ def set_source(user, item_id, source):
     item.save(update_fields=["source"])
     _audit(item, user, f"marked {item_line(item)} as {SOURCE_SAID[source]}")
     return item.job.number
+
+
+@transaction.atomic
+def set_delivered(user, item_id, delivered):
+    """Mark one item handed to the customer, or take that back. Returns its order's number.
+    It never ticks the order's "Delivered" step: staff tick that once everything has gone."""
+    reason = check_delivery(user.is_owner, duties_of(user))
+    if reason:
+        raise Denied(reason)
+    item = JobItem.objects.select_for_update().get(pk=item_id)
+    if bool(item.delivered_at) == delivered:
+        return item.job.number
+    item.delivered_at, item.delivered_by_name = (timezone.now(), user.name) if delivered else (None, "")
+    item.save(update_fields=["delivered_at", "delivered_by_name"])
+    _audit(item, user, f"{'delivered' if delivered else 'took back the delivery of'} {item_line(item)}")
+    return item.job.number
+
+
+ITEMS_LISTED = 5  # in the customer's message; the tracking page shows them all
+
+
+def part_delivered(job, hindi=False):
+    """What the customer is told while only some items have gone, e.g. "Partly delivered: 4 of 5
+    items delivered. Still to come: Laminate: Hilaxe · 0.8 mm × 7 sheets (on order)". None
+    when nothing or everything has gone, or once the order's Delivered step is ticked."""
+    items = list(job.items.all())
+    gone = [i for i in items if i.delivered_at]
+    if not gone or len(gone) == len(items) or any(t.stage == "delivered" for t in job.ticks.all()):
+        return None
+    left = [i for i in items if not i.delivered_at]
+
+    def line(item):
+        on_order = item.source == JobItem.SUPPLIER and not (item.purchase and item.purchase.status == Purchase.RECEIVED)
+        return item_line(item) + ((" (ऑर्डर पर)" if hindi else " (on order)") if on_order else "")
+
+    listed = "; ".join(line(i) for i in left[:ITEMS_LISTED])
+    more = len(left) - ITEMS_LISTED
+    if hindi:
+        listed += f" और {more} और" if more > 0 else ""
+        return f"आंशिक डिलीवरी: {len(items)} में से {len(gone)} सामान पहुँच गए। बाकी: {listed}"
+    listed += f" and {more} more" if more > 0 else ""
+    return f"Partly delivered: {len(gone)} of {len(items)} items delivered. Still to come: {listed}"
 
 
 # ---------------------------------------------------------------- suppliers

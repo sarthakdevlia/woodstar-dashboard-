@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from . import whatsapp
+from . import material, whatsapp
 from .catalog import CATEGORIES, SHOP, TEMPLATE_DEFAULTS, item_line
 from .models import Job
 from .serializers import me_to_dict
@@ -85,12 +85,16 @@ def track(request, token):
         steps.append({"label": stage["label"], "said": stage["said"], "state": state,
                       "at": timezone.localtime(tick.done_at) if tick else None})
     reached = [s for s in steps if s["state"] == "done"]
+    items = list(job.items.all())
+    part = material.part_delivered(job)
     response = render(request, "track.html", {
         "job": job, "steps": steps, "shop": SHOP,
         "complete": len(reached) == len(STAGES),
-        "status": reached[-1]["label"] if reached else STAGES[0]["label"],
+        "status": "Partly delivered" if part else reached[-1]["label"] if reached else STAGES[0]["label"],
+        "part": part,
         "next": next((s["label"] for s in steps if s["state"] == "now"), ""),
-        "lines": [item_line(i) for i in job.items.all()],
+        # while it goes in parts, each item says whether it has reached the customer
+        "lines": [{"text": item_line(i), "delivered": bool(i.delivered_at) if part else None} for i in items],
     })
     response["Cache-Control"] = "no-store"
     return response

@@ -115,6 +115,15 @@ Not verified against a live number at the time of writing: the calls follow the 
 client, parts of which are themselves marked unconfirmed there. The first real submission and send
 are the test.
 
+## Part deliveries
+
+An order can go out in parts. On the order, the owner or whoever is on *Dispatch* or *Delivered* that day
+presses *Mark delivered* on each item as it is handed over (audited, can be undone). While some items have
+gone and the *Delivered* step is not ticked, the order shows "Partly delivered · 4 of 5", the tracking page
+marks each item, and the customer update's status blank reads "Partly delivered: 4 of 5 items delivered.
+Still to come: … (on order)" (`material.part_delivered`) — the approved template is unchanged. Item marks
+never tick the *Delivered* step; staff tick it once everything has gone.
+
 ## Customer chats
 
 The shop's WhatsApp conversations live on the SD Ventures platform, which answers the number. The

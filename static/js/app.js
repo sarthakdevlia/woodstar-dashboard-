@@ -93,8 +93,23 @@ const wording = (key, lang) => (DB.templates[key] || TEMPLATE_DEFAULTS[key])[lan
 
 function customerMessage(j){
   const lang = j.lang === 'hi' ? 'hi' : 'en', st = statusOf(j);
-  return fill(wording('update', lang), {name:j.customer.name, order:j.no, status:lang === 'hi' ? st.labelHi : st.label, link:trackUrl(j), shop:SHOP.name});
+  return fill(wording('update', lang), {name:j.customer.name, order:j.no, status:partSaid(j, lang === 'hi') || (lang === 'hi' ? st.labelHi : st.label), link:trackUrl(j), shop:SHOP.name});
 }
+/* An order going out in parts: some items handed over, the Delivered step not yet ticked. */
+const canDeliver = () => isOwner() || myDuties().some(k => k === 'dispatch' || k === 'delivered');
+function partOf(j){
+  const gone = j.items.filter(i => i.delivered).length;
+  return gone && gone < j.items.length && !j.stages.delivered ? {gone, total:j.items.length} : null;
+}
+function partSaid(j, hi){
+  const p = partOf(j); if (!p) return '';
+  const left = j.items.filter(i => !i.delivered), shown = left.slice(0, 5), more = left.length - shown.length;
+  const onOrder = i => i.source === 'supplier' && !(i.purchase && i.purchase.status === 'received');
+  const list = shown.map(i => itemLine(i) + (onOrder(i) ? (hi ? ' (ऑर्डर पर)' : ' (on order)') : '')).join('; ');
+  return hi ? `आंशिक डिलीवरी: ${p.total} में से ${p.gone} सामान पहुँच गए। बाकी: ${list}${more > 0 ? ` और ${more} और` : ''}`
+    : `Partly delivered: ${p.gone} of ${p.total} items delivered. Still to come: ${list}${more > 0 ? ` and ${more} more` : ''}`;
+}
+const partPill = j => { const p = partOf(j); return p ? `<span class="pill warn">Partly delivered · ${p.gone} of ${p.total}</span>` : ''; };
 const waCustomer = j => `https://wa.me/91${j.customer.phone}?text=${encodeURIComponent(customerMessage(j))}`;
 /* The WhatsApp button on an order. With the shop's own number connected it sends the update
    from that number; until then it opens WhatsApp on this phone with the message written. */
@@ -276,6 +291,7 @@ function cardHTML(j, mine){
     <div class="no">${j.no}</div><div class="nm">${esc(j.customer.name)}</div>
     <div class="it">${esc(itemsShort(j))}</div>
     <div class="nx">${n ? `Next: <b>${esc(n.label)}</b>${onDuty(n.key).length ? ' · ' + esc(onDuty(n.key).map(w => w.name).join(', ')) : ''}` : '<span class="pill ok">Completed</span>'}</div>
+    ${partOf(j) ? `<div style="margin-top:6px">${partPill(j)}</div>` : ''}
     <div class="ft"><span>${esc(j.mode)} · due ${shortDate(j.due)}</span>${late ? '<span class="pill bad">Late</span>' : ''}</div></div>`;
 }
 
@@ -309,13 +325,16 @@ function viewJob(){
   }).join('');
   const rows = j.items.map(i => { const c = cat(i.cat), [tone, said] = itemState(i);
     const marks = materialAllowed() && !i.purchase ? `<span class="srcbtns">${SOURCES.filter(([k]) => k && k !== i.source).map(([k, t]) => `<button class="btn btn--sm" data-src="${i.id}:${k}">${t}</button>`).join('')}</span>` : '';
-    return `<tr><td>${c.label}</td><td>${esc(i.brand || '—')}</td><td>${esc(i.thickness || '—')}</td><td>${esc(i.size || i.pack || '—')}</td><td class="mono"><b>${i.qty}</b> ${c.unit}</td><td><span class="pill ${tone}">${esc(said)}</span>${marks}</td></tr>`; }).join('');
+    const gone = i.delivered ? `<span class="pill ok" title="${esc(i.delivered.by)} · ${esc(when(i.delivered.at))}">Delivered</span>${canDeliver() ? ` <button class="btn btn--sm btn--ghost" data-deliv="${i.id}:0">Undo</button>` : ''}`
+      : canDeliver() && !j.stages.delivered ? `<button class="btn btn--sm" data-deliv="${i.id}:1">Mark delivered</button>` : '<span class="muted">—</span>';
+    return `<tr><td>${c.label}</td><td>${esc(i.brand || '—')}</td><td>${esc(i.thickness || '—')}</td><td>${esc(i.size || i.pack || '—')}</td><td class="mono"><b>${i.qty}</b> ${c.unit}</td><td><span class="pill ${tone}">${esc(said)}</span>${marks}</td><td>${gone}</td></tr>`; }).join('');
   return `<div class="row between"><div><p class="tag" style="margin:0"><a href="#list" data-view="list" style="text-decoration:none">← All orders</a></p>
-      <h1 class="h1">${j.no} · ${esc(j.customer.name)}</h1><p class="sub">Received ${when(j.createdAt)} · ${esc(j.mode)} · promised ${new Date(j.due).toLocaleDateString('en-IN', {weekday:'short', day:'numeric', month:'short'})}</p></div>
+      <h1 class="h1">${j.no} · ${esc(j.customer.name)} ${partPill(j)}</h1><p class="sub">Received ${when(j.createdAt)} · ${esc(j.mode)} · promised ${new Date(j.due).toLocaleDateString('en-IN', {weekday:'short', day:'numeric', month:'short'})}</p></div>
     <div class="row">${waButton(j)}${canEdit() ? `<button class="btn" data-editjob="${j.no}">Edit order</button>` : ''}<button class="btn" data-print="${j.no}">Print order</button><a class="btn" href="${esc(j.track)}" target="_blank" rel="noopener">See what the customer sees</a></div></div>
   <div class="card sec" style="margin-top:16px"><div class="row between" style="margin-bottom:12px"><b>Process</b><span class="muted" style="font-size:12.5px">Each step is ticked by whoever has that duty today, in order. The customer's tracking page follows every tick.</span></div><div class="stages">${tiles}</div></div>
   <div class="detail">
-    <div class="card"><div class="sec row between"><b>Items</b><span class="muted" style="font-size:12.5px">Material: ${esc(materialSummary(j))}${materialAllowed() ? ' · <a href="#material" data-view="material">Material ordered</a>' : ''}</span></div><div style="overflow-x:auto"><table class="items"><thead><tr><th>Category</th><th>Brand</th><th>Thickness</th><th>Size / pack</th><th>Quantity</th><th>Material</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="card"><div class="sec row between"><b>Items</b><span class="muted" style="font-size:12.5px">Material: ${esc(materialSummary(j))}${materialAllowed() ? ' · <a href="#material" data-view="material">Material ordered</a>' : ''}</span></div><div style="overflow-x:auto"><table class="items"><thead><tr><th>Category</th><th>Brand</th><th>Thickness</th><th>Size / pack</th><th>Quantity</th><th>Material</th><th>Delivered</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${canDeliver() && !j.stages.delivered ? '<p class="muted" style="font-size:12.5px;margin:10px 0 0">Going out in parts? Mark each item as it is handed over, then send the customer an update — it says what has come and what is still to come. Tick "Delivered" above once everything has gone.</p>' : ''}
       ${j.notes ? `<div class="sec"><span class="tag">Notes</span><p style="margin:6px 0 0">${esc(j.notes)}</p></div>` : ''}
       <div class="sec"><span class="tag">What the customer is sent</span><div class="bubble">${esc(customerMessage(j))}<small>WhatsApp · order update · ${j.lang === 'hi' ? 'Hindi' : 'English'}</small></div>
         ${waReady() ? `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Goes from the shop's WhatsApp number when you press the green button. Nothing is sent by itself except the thank-you when the order is saved.</p>
@@ -689,13 +708,18 @@ document.addEventListener('change', e => {
   patchStaff(+id, {[field]:value});
 });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob]');
+  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob],[data-deliv]');
   if (!t) return;
   const d = t.dataset;
   if (d.view) { e.preventDefault(); readDraft(); return go(d.view); }
   if ('autoon' in d) return saveAuto({on:!DB.auto.on});
   if (d.autoday) { const n = +d.autoday, days = DB.auto.days.includes(n) ? DB.auto.days.filter(x => x !== n) : [...DB.auto.days, n].sort(); return saveAuto({days}); }
   if (d.mattab) { e.preventDefault(); state.matTab = d.mattab; state.placed = null; return render(); }
+  if (d.deliv) {
+    const [id, on] = d.deliv.split(':'); t.disabled = true;
+    await materialCall('PUT', `items/${id}/delivered/`, {delivered:on === '1'}, on === '1' ? 'Marked delivered.' : 'Delivery taken back.');
+    return render();
+  }
   if (d.src) {
     const [id, source] = d.src.split(':'); t.disabled = true;
     await materialCall('PUT', `items/${id}/source/`, {source}, source === 'stock' ? 'Marked in stock.' : 'Marked on order.');

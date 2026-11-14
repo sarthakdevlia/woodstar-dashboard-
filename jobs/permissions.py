@@ -52,6 +52,18 @@ def check_edit(is_owner, duties):
 MATERIAL_STEPS = ("received", "ordered", "arrived")
 
 
+# An item is handed over by whoever loads or delivers that day.
+DELIVERY_STEPS = ("dispatch", "delivered")
+
+
+def check_delivery(is_owner, duties):
+    """Marking single items delivered, for an order that goes out in parts."""
+    if is_owner or any(step in duties for step in DELIVERY_STEPS):
+        return None
+    names = " or ".join(f'"{STAGE_LABELS[s]}"' for s in DELIVERY_STEPS)
+    return f"Items are marked delivered by whoever has {names} as their duty today, or by the owner."
+
+
 def check_material(is_owner, duties):
     """Marking items in stock, placing purchases with suppliers and receiving them."""
     if is_owner or any(step in duties for step in MATERIAL_STEPS):

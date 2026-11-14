@@ -10,6 +10,7 @@ api_v1 = [
     path("jobs/<int:number>/stages/<str:stage>/", api.job_stage),
     path("jobs/<int:number>/messages/", api.job_message),
     path("items/<int:item_id>/source/", api.item_source),
+    path("items/<int:item_id>/delivered/", api.item_delivered),
     path("suppliers/", api.suppliers),
     path("suppliers/<int:supplier_id>/", api.supplier),
     path("purchases/", api.purchases),
