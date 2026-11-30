@@ -153,7 +153,7 @@ async function toggle(j, key){
    Views
 ================================================================= */
 const VIEWS = [
-  {k:'board', t:'Plyboard'}, {k:'list', t:'All orders'}, {k:'directory', t:'Directory', owner:true}, {k:'new', t:'+ New order'}, {k:'material', t:'Material ordered', material:true}, {k:'team', t:"Today's team"},
+  {k:'board', t:'Plyboard'}, {k:'list', t:'Orders'}, {k:'directory', t:'Customers', owner:true}, {k:'new', t:'+ New order'}, {k:'material', t:'Material ordered', material:true}, {k:'team', t:"Today's team"},
   {k:'chats', t:'Customer chats', chats:true}, {k:'messages', t:'WhatsApp messages', owner:true}, {k:'reports', t:'Reports', owner:true}, {k:'staff', t:'Staff & logins', owner:true},
 ];
 function nav(){
@@ -193,8 +193,8 @@ async function loadCustomer(phone){
 }
 const dayMonth = v => { if (!v) return '—'; const [m, d] = v.split('-'); return `${+d} ${MONTHS[+m - 1]}`; };
 function viewDirectory(){
-  if (!isOwner()) return '<h1 class="h1">Directory</h1><p class="sub">The Directory is for the owner.</p>';
-  const head = `<div class="row between"><div><h1 class="h1">Directory</h1><p class="sub">Everyone WoodStar has taken an order from, past and present. Tap a name for everything they have ordered.</p></div></div>
+  if (!isOwner()) return '<h1 class="h1">Customers</h1><p class="sub">The customer list is for the owner.</p>';
+  const head = `<div class="row between"><div><h1 class="h1">Customers</h1><p class="sub">Everyone WoodStar has taken an order from, past and present. Tap a name for everything they have ordered.</p></div></div>
     <div class="search" style="max-width:420px;margin-top:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="dir-q" value="${esc(state.dirQ || '')}" placeholder="Search name, firm, phone or address" autocomplete="off"></div>`;
   if (!DB.directory) return head + '<div class="loading">Opening the directory…</div>';
   return head + `<div id="dir-list">${directoryRows()}</div>`;
@@ -209,8 +209,8 @@ function directoryRows(){
     || '<tr><td colspan="7" class="muted">No one matches that search.</td></tr>'}</tbody></table></div>`;
 }
 function viewCustomer(){
-  if (!isOwner()) return '<h1 class="h1">Directory</h1><p class="sub">The Directory is for the owner.</p>';
-  const back = '<p class="tag" style="margin:0"><a href="#directory" data-view="directory" style="text-decoration:none">← Directory</a></p>';
+  if (!isOwner()) return '<h1 class="h1">Customers</h1><p class="sub">The customer list is for the owner.</p>';
+  const back = '<p class="tag" style="margin:0"><a href="#directory" data-view="directory" style="text-decoration:none">← Customers</a></p>';
   if (!DB.customer) return back + '<div class="loading">Opening…</div>';
   if (DB.customer.missing) return back + '<p>No orders on that number.</p>';
   const c = DB.customer.customer, orders = DB.customer.orders;
@@ -238,7 +238,7 @@ function viewReports(){
   if (!isOwner()) return '<h1 class="h1">Reports</h1><p class="sub">Reports are for the owner.</p>';
   const kind = state.rperiod || 'week', R = DB.reports;
   const tabs = `<div class="tabs">${[['week', 'Weekly'], ['month', 'Monthly']].map(([k, t]) => `<button class="${kind === k ? 'on' : ''}" data-rperiod="${k}">${t}</button>`).join('')}</div>`;
-  const head = `<div class="row between"><div><h1 class="h1">Reports</h1><p class="sub">Orders delivered each ${kind === 'week' ? 'week (Monday to Sunday)' : 'month'}, with a download for Excel and a printable page to save as PDF. Every order also stays searchable under All orders.</p></div>${tabs}</div>`;
+  const head = `<div class="row between"><div><h1 class="h1">Reports</h1><p class="sub">Orders delivered each ${kind === 'week' ? 'week (Monday to Sunday)' : 'month'}, with a download for Excel and a printable page to save as PDF. Every order also stays searchable under Orders.</p></div>${tabs}</div>`;
   if (!R || R.kind !== kind) return head + '<div class="loading">Making the report…</div>';
   const msgs = c => Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${R.names[k]} ${n}`).join(' · ') || '—';
   const q = r => `?period=${kind}&start=${r.start}`;
@@ -346,7 +346,7 @@ function viewBoard(){
   // progress are not hidden away: a line offers them. Everything: the board as it always was.
   const older = from ? filtered().filter(j => new Date(j.createdAt) < from && !j.stages.delivered) : [];
   let jobs = from ? filtered().filter(j => new Date(j.createdAt) >= from)
-    : filtered().filter(j => !j.stages.delivered || new Date(j.stages.delivered.at) >= periodStart(boardPeriod()));   // older ones: All orders and Reports
+    : filtered().filter(j => !j.stages.delivered || new Date(j.stages.delivered.at) >= periodStart(boardPeriod()));   // older ones: Orders and Reports
   if (from && state.showOlder) jobs = jobs.concat(older);
   const open = jobs.filter(j => doneCount(j) < STAGES.length);
   const awaiting = jobs.filter(j => j.stages.ordered && !j.stages.arrived);
@@ -387,7 +387,7 @@ function cardHTML(j, mine){
 
 function viewList(){
   const jobs = filtered().slice().sort((a, b) => b.number - a.number);
-  return `<div class="row between"><div><h1 class="h1">All orders</h1><p class="sub">${jobs.length} order${jobs.length === 1 ? '' : 's'}${state.q ? ` matching "${esc(state.q)}"` : ''}. ${state.all ? 'Showing every order.' : 'Orders delivered more than two weeks ago are hidden.'}
+  return `<div class="row between"><div><h1 class="h1">Orders</h1><p class="sub">${jobs.length} order${jobs.length === 1 ? '' : 's'}${state.q ? ` matching "${esc(state.q)}"` : ''}. ${state.all ? 'Showing every order.' : 'Orders delivered more than two weeks ago are hidden.'}
       <a href="#list" data-all>${state.all ? 'Hide old ones' : 'Show them'}</a></p></div>
     ${myDuties().includes('received') ? '<button class="btn btn--gold" data-view="new">+ New order</button>' : ''}</div>
   <div class="card" style="margin-top:16px;overflow-x:auto"><table>
@@ -404,7 +404,7 @@ function viewList(){
 const currentJob = () => DB.jobs.find(x => x.no === state.job) || (state.detail && state.detail.no === state.job && !state.detail.missing ? state.detail : null);
 function viewJob(){
   const j = currentJob();
-  if (!j) return state.detail && state.detail.missing ? `<p>Order not found. <a href="#list" data-view="list">Back to all orders</a></p>` : '<div class="loading">Opening the order…</div>';
+  if (!j) return state.detail && state.detail.missing ? `<p>Order not found. <a href="#list" data-view="list">Back to Orders</a></p>` : '<div class="loading">Opening the order…</div>';
   const next = nextStage(j), log = state.detail && state.detail.no === j.no ? state.detail.log : null;
   const tiles = STAGES.map(s => {
     const d = j.stages[s.key], v = can(j, s.key), who = onDuty(s.key).map(w => w.name).join(', ');
@@ -420,7 +420,7 @@ function viewJob(){
   const someLeft = j.items.some(i => leftOf(i) > 0), unitOf = i => cat(i.cat).unit;
   const deliveries = (j.deliveries || []).slice().reverse().map(dv => `<li><span><b>${esc(when(dv.at))}</b> · ${esc(dv.by)}<br>${dv.lines.map(l => { const it = j.items.find(i => i.id === l.item_id); return it ? `${esc(itemName(it))} — ${l.qty} ${unitOf(it)}` : ''; }).filter(Boolean).join('<br>')}</span>
       ${isOwner() ? `<button class="btn btn--sm btn--ghost" data-delrm="${dv.id}">Remove</button>` : ''}</li>`).join('');
-  return `<div class="row between"><div><p class="tag" style="margin:0"><a href="#list" data-view="list" style="text-decoration:none">← All orders</a></p>
+  return `<div class="row between"><div><p class="tag" style="margin:0"><a href="#list" data-view="list" style="text-decoration:none">← Orders</a></p>
       <h1 class="h1">${j.no} · ${esc(j.customer.name)} ${partPill(j)}</h1><p class="sub">Received ${when(j.createdAt)} · ${esc(j.mode)} · promised ${new Date(j.due).toLocaleDateString('en-IN', {weekday:'short', day:'numeric', month:'short'})}</p></div>
     <div class="row">${waButton(j)}${canEdit() ? `<button class="btn" data-editjob="${j.no}">Edit order</button>` : ''}<button class="btn" data-print="${j.no}">Print order</button><a class="btn" href="${esc(j.track)}" target="_blank" rel="noopener">See what the customer sees</a></div></div>
   <div class="card sec" style="margin-top:16px"><div class="row between" style="margin-bottom:12px"><b>Process</b><span class="muted" style="font-size:12.5px">Each step is ticked by whoever has that duty today, in order. The customer's tracking page follows every tick.</span></div><div class="stages">${tiles}</div></div>
@@ -487,7 +487,7 @@ function viewNew(){
   const editing = state.view === 'edit';
   if (!myDuties().includes('received')) return `<h1 class="h1">${editing ? 'Edit order' : 'New order'}</h1><p class="sub">Orders are ${editing ? 'edited' : 'created'} by whoever has "Order received" as their duty today${onDuty('received').length ? ` (${esc(onDuty('received').map(w => w.name).join(', '))})` : ''}, or by the owner.</p>`;
   const d = editing ? state.edit : state.draft || (state.draft = blankDraft());
-  if (!d) return `<p>Open the order first. <a href="#list" data-view="list">All orders</a></p>`;
+  if (!d) return `<p>Open the order first. <a href="#list" data-view="list">Orders</a></p>`;
   const lines = d.items.map((it, i) => { const c = cat(it.cat);
     if (it.locked) return `<div class="line" data-line="${i}"><div class="cat">${c.label}<small>On ${esc(it.locked)}</small></div>
       <div style="grid-column:2/-1;align-self:center">${esc(itemLine(it))} <span class="muted" style="font-size:12.5px">· on ${esc(it.locked)} with the supplier, so it cannot be changed here. Cancel that purchase to change it.</span></div></div>`;

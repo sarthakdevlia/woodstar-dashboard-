@@ -1,4 +1,4 @@
-"""The Directory: everyone the shop has taken an order from, one entry per phone number, with
+"""The Customers list (the "Directory"): everyone the shop has taken an order from, one entry per phone number, with
 every order they have placed. Built from the orders themselves, so past customers are in it
 from the start; the Customer row adds an address the owner corrects, and the wish dates.
 """
@@ -11,7 +11,7 @@ from .services import Denied
 
 def _require_owner(user):
     if not user.is_owner:
-        raise Denied("The Directory is for the owner.")
+        raise Denied("The customer list is for the owner.")
 
 
 def entries(user):
