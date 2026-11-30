@@ -139,13 +139,22 @@ once the morning time has come, every day of the week, once per customer and yea
 owner has them switched on under *WhatsApp messages*. They are submitted to WhatsApp as **MARKETING**
 (the order messages are UTILITY), which costs more per message.
 
-## Reports
+## Reports, Plyboard periods, Directory
 
-Owner only. Weekly (Monday–Sunday) or monthly: orders taken, delivered, value delivered, and the WhatsApp
-messages the dashboard sent with an estimated cost (`jobs/reports.py`; rates there are estimates, Gupshup's
-bill is exact). Each period has *Download CSV* (`/reports/csv/`) and *Print / PDF* (`/reports/print/`). Made
-from the database on request; nothing is stored. Plyboard's Delivered column shows *This week* or *This
-month*; the order list loads deliveries from the last 31 days, older ones via *Show them*.
+**Plyboard** has *This week · This month · Everything*. A week or month is a fresh board of the orders taken
+in it (every column starts at zero); older orders still in progress are offered by a line above the board,
+never hidden silently. *Everything* is the full board, its Delivered column limited to this week or month.
+The owner gets *Save as CSV* (`/board/csv/`) and *Save as PDF* (`/board/print/`, grouped by step) for the
+chosen view.
+
+**Reports** (owner): weekly or monthly — orders taken, delivered, value delivered, and how many WhatsApp
+messages the dashboard sent by kind (counts only; no rupee costs on screen). Each period has *Download CSV*
+(`/reports/csv/`) and *Print / PDF* (`/reports/print/`). Made from the database on request; nothing stored.
+
+**Directory** (owner, `jobs/directory.py`): one entry per phone number, built from every order, with name,
+phone, address (set by the owner, else the latest order's site), order count, last order, total value and
+balance due; searchable. A customer's page lists every order, their wish dates, *Edit name / address* and
+*+ New order for them*.
 
 ## Customer chats
 

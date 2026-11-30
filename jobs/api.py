@@ -8,14 +8,14 @@ from rest_framework.decorators import api_view
 from staff import services as staff_services
 from staff.models import User
 
-from . import chats, greetings, material, reports, services, whatsapp
+from . import chats, directory, greetings, material, reports, services, whatsapp
 from .catalog import TEMPLATE_DEFAULTS
 from .models import Job, StageTick
 from .permissions import check_chats
 from .responses import fail, ok
 from .serializers import (
     DutySerializer, JobCreateSerializer, JobUpdateSerializer, MessageSerializer, PurchaseSerializer, ReplySerializer,
-    DeliverySerializer, GreetingsSerializer, SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
+    CustomerSerializer, DeliverySerializer, GreetingsSerializer, SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
     WordingSerializer, WorkScheduleSerializer, job_to_dict, me_to_dict, staff_to_dict, worker_to_dict,
 )
 from .stages import STAGE_KEYS, WORKER
@@ -37,6 +37,21 @@ def report_summary(request):
     if not request.user.is_owner:
         return fail("Reports are for the owner.", code=status.HTTP_403_FORBIDDEN)
     return ok(reports.summary("month" if request.query_params.get("period") == "month" else "week"))
+
+
+@api_view(["GET"])
+def directory_list(request):
+    return ok({"results": directory.entries(request.user)})
+
+
+@api_view(["GET", "PATCH"])
+def directory_entry(request, phone):
+    if request.method == "PATCH":
+        data = _validated(CustomerSerializer, request.data)
+        directory.update(request.user, phone, data["name"].strip(), data["address"].strip())
+    customer, jobs = directory.detail(request.user, phone)
+    return ok({"customer": customer, "orders": [job_to_dict(j, request.user) for j in jobs]},
+              "Saved." if request.method == "PATCH" else "OK")
 
 
 @api_view(["GET"])

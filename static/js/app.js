@@ -153,13 +153,13 @@ async function toggle(j, key){
    Views
 ================================================================= */
 const VIEWS = [
-  {k:'board', t:'Plyboard'}, {k:'list', t:'All orders'}, {k:'new', t:'+ New order'}, {k:'material', t:'Material ordered', material:true}, {k:'team', t:"Today's team"},
+  {k:'board', t:'Plyboard'}, {k:'list', t:'All orders'}, {k:'directory', t:'Directory', owner:true}, {k:'new', t:'+ New order'}, {k:'material', t:'Material ordered', material:true}, {k:'team', t:"Today's team"},
   {k:'chats', t:'Customer chats', chats:true}, {k:'messages', t:'WhatsApp messages', owner:true}, {k:'reports', t:'Reports', owner:true}, {k:'staff', t:'Staff & logins', owner:true},
 ];
 function nav(){
   const fresh = chat.list ? chat.list.filter(isNew).length : 0;
   const toOrder = materialAllowed() ? openJobs().reduce((n, j) => n + j.items.filter(i => !i.purchase && i.source !== 'stock').length, 0) : 0;
-  $('#nav').innerHTML = VIEWS.filter(v => (!v.owner || isOwner()) && (!v.chats || chatsAllowed()) && (!v.material || materialAllowed())).map(v => `<button data-view="${v.k}" class="${state.view === v.k || (v.k === 'list' && ['job', 'edit'].includes(state.view)) ? 'on' : ''}">${v.t}${v.chats && fresh ? ` <span class="pill ok">${fresh}</span>` : ''}${v.material && toOrder ? ` <span class="pill warn" title="Items not yet in stock or ordered">${toOrder}</span>` : ''}</button>`).join('');
+  $('#nav').innerHTML = VIEWS.filter(v => (!v.owner || isOwner()) && (!v.chats || chatsAllowed()) && (!v.material || materialAllowed())).map(v => `<button data-view="${v.k}" class="${state.view === v.k || (v.k === 'list' && ['job', 'edit'].includes(state.view)) || (v.k === 'directory' && state.view === 'customer') ? 'on' : ''}">${v.t}${v.chats && fresh ? ` <span class="pill ok">${fresh}</span>` : ''}${v.material && toOrder ? ` <span class="pill warn" title="Items not yet in stock or ordered">${toOrder}</span>` : ''}</button>`).join('');
   $('#who-duty').textContent = isOwner() ? 'Owner' : (myDuties().map(k => stage(k).label).join(' + ') || 'no duty today');
 }
 function go(view, job){
@@ -167,6 +167,8 @@ function go(view, job){
   if (view === 'job') loadJob(job);
   if (view === 'staff') loadStaff();
   if (view === 'reports') loadReports();
+  if (view === 'directory') loadDirectory();
+  if (view === 'customer') loadCustomer(job);
   if (view === 'chats') openChats(job);
   render(); scrollTo(0, 0);
 }
@@ -178,6 +180,54 @@ async function loadJob(no, again){
     takeJob(j); if (!again || !typing) render();
   }
   catch (e) { if (state.job === no) { state.detail = {no, missing:true}; render(); } }
+}
+async function loadDirectory(){
+  if (!isOwner()) return;
+  try { DB.directory = (await api('GET', 'directory/')).results; if (state.view === 'directory') render(); } catch (e) { toast(e.message, true); }
+}
+async function loadCustomer(phone){
+  if (!isOwner() || !phone) return;
+  DB.customer = null; state.custEdit = false;
+  try { DB.customer = await api('GET', `directory/${phone}/`); if (state.view === 'customer') render(); }
+  catch (e) { DB.customer = {missing:true}; if (state.view === 'customer') render(); }
+}
+const dayMonth = v => { if (!v) return '—'; const [m, d] = v.split('-'); return `${+d} ${MONTHS[+m - 1]}`; };
+function viewDirectory(){
+  if (!isOwner()) return '<h1 class="h1">Directory</h1><p class="sub">The Directory is for the owner.</p>';
+  const head = `<div class="row between"><div><h1 class="h1">Directory</h1><p class="sub">Everyone WoodStar has taken an order from, past and present. Tap a name for everything they have ordered.</p></div></div>
+    <div class="search" style="max-width:420px;margin-top:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="dir-q" value="${esc(state.dirQ || '')}" placeholder="Search name, firm, phone or address" autocomplete="off"></div>`;
+  if (!DB.directory) return head + '<div class="loading">Opening the directory…</div>';
+  return head + `<div id="dir-list">${directoryRows()}</div>`;
+}
+function directoryRows(){
+  const q = (state.dirQ || '').trim().toLowerCase(), digits = q.replace(/\D/g, '');
+  const found = DB.directory.filter(c => !q || c.name.toLowerCase().includes(q) || (c.address || '').toLowerCase().includes(q) || (digits && c.phone.includes(digits)));
+  return `<p class="muted" style="margin:12px 0 0">${found.length} of ${DB.directory.length} customer${DB.directory.length === 1 ? '' : 's'}</p>
+  <div class="card" style="margin-top:8px;overflow-x:auto"><table><thead><tr><th>Name</th><th>Phone</th><th>Address</th><th>Orders</th><th>Last order</th><th>Total value</th><th>Balance due</th></tr></thead>
+  <tbody>${found.map(c => `<tr class="click" data-cust="${c.phone}"><td><b>${esc(c.name)}</b></td><td>${phoneFmt(c.phone)}</td><td>${esc(c.address || '—')}</td><td class="mono">${c.orders}</td>
+    <td>${new Date(c.last).toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'})}</td><td class="mono">${rupees(c.value)}</td><td class="mono">${c.due > 0 ? rupees(c.due) : '—'}</td></tr>`).join('')
+    || '<tr><td colspan="7" class="muted">No one matches that search.</td></tr>'}</tbody></table></div>`;
+}
+function viewCustomer(){
+  if (!isOwner()) return '<h1 class="h1">Directory</h1><p class="sub">The Directory is for the owner.</p>';
+  const back = '<p class="tag" style="margin:0"><a href="#directory" data-view="directory" style="text-decoration:none">← Directory</a></p>';
+  if (!DB.customer) return back + '<div class="loading">Opening…</div>';
+  if (DB.customer.missing) return back + '<p>No orders on that number.</p>';
+  const c = DB.customer.customer, orders = DB.customer.orders;
+  const info = state.custEdit
+    ? `<div class="form" style="margin-top:6px"><label class="f">Name<input id="c-name" value="${esc(c.name)}" maxlength="120"></label><label class="f">Address<input id="c-address" value="${esc(c.address || '')}" maxlength="200" placeholder="e.g. Talwandi, Kota"></label></div>
+       <div class="row" style="margin-top:10px"><button class="btn btn--dark btn--sm" data-custsave>Save</button><button class="btn btn--sm" data-custedit>Cancel</button></div>`
+    : `<dl class="kv" style="margin:10px 0 0"><dt>Phone</dt><dd><a href="tel:+91${esc(c.phone)}">${phoneFmt(c.phone)}</a> · <a href="https://wa.me/91${esc(c.phone)}" target="_blank" rel="noopener">WhatsApp</a></dd>
+       <dt>Address</dt><dd>${esc(c.address || '—')}</dd><dt>Birthday</dt><dd>${dayMonth(c.birthday)}</dd><dt>Anniversary</dt><dd>${dayMonth(c.anniversary)}</dd></dl>`;
+  const rows = orders.map(j => { const st = statusOf(j), n = doneCount(j);
+    return `<tr class="click" data-open="${j.no}"><td><b>${j.no}</b></td><td>${new Date(j.createdAt).toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'})}</td>
+      <td style="max-width:320px">${esc(itemsShort(j))}</td><td><span class="pill ${n === STAGES.length ? 'ok' : n >= 3 ? 'info' : ''}">${esc(st.label)}</span> ${partPill(j)}</td>
+      <td class="mono">${rupees(j.amount)}</td><td class="mono">${j.amount - j.advance > 0 ? rupees(j.amount - j.advance) : '—'}</td></tr>`; }).join('');
+  return `<div class="row between"><div>${back}<h1 class="h1">${esc(c.name)}</h1><p class="sub">${c.orders} order${c.orders === 1 ? '' : 's'} · total ${rupees(c.value)}${c.due > 0 ? ` · balance due ${rupees(c.due)}` : ''}</p></div>
+    <div class="row">${state.custEdit ? '' : '<button class="btn" data-custedit>Edit name / address</button>'}${myDuties().includes('received') ? '<button class="btn btn--gold" data-custnew>+ New order for them</button>' : ''}</div></div>
+  <div class="card sec" style="margin-top:14px"><span class="tag">Details</span>${info}</div>
+  <div class="card" style="margin-top:14px;overflow-x:auto"><div class="sec"><b>Orders</b></div><table><thead><tr><th>Order no.</th><th>Taken on</th><th>Items</th><th>Reached</th><th>Value</th><th>Balance</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6" class="muted">No orders yet.</td></tr>'}</tbody></table></div>`;
 }
 async function loadReports(){
   if (!isOwner()) return;
@@ -193,14 +243,13 @@ function viewReports(){
   const msgs = c => Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${R.names[k]} ${n}`).join(' · ') || '—';
   const q = r => `?period=${kind}&start=${r.start}`;
   const rows = R.rows.map(r => `<tr><td><b>${esc(r.label)}</b></td><td class="mono">${r.taken}</td><td class="mono">${r.delivered}</td><td class="mono">${rupees(r.value)}</td>
-    <td><span class="mono">${r.sent}</span><div class="muted" style="font-size:11.5px">${esc(msgs(r.messages))}</div></td><td class="mono">₹${r.cost.toFixed(2)}</td>
+    <td><span class="mono">${r.sent}</span><div class="muted" style="font-size:11.5px">${esc(msgs(r.messages))}</div></td>
     <td style="white-space:nowrap"><a class="btn btn--sm" href="/reports/csv/${q(r)}">Download CSV</a> <a class="btn btn--sm" href="/reports/print/${q(r)}" target="_blank" rel="noopener">Print / PDF</a></td></tr>`).join('');
   return `${head}
   <div class="kpis"><div class="card kpi"><small>WhatsApp messages sent, all time</small><b>${R.total.sent}</b></div>
-    <div class="card kpi"><small>Estimated cost, all time</small><b class="mono">₹${R.total.cost.toFixed(2)}</b></div>
-    <div class="card kpi" style="grid-column:span 2"><small>By kind</small><div style="margin-top:6px">${esc(msgs(R.total.messages))}</div></div></div>
-  <div class="card" style="margin-top:14px;overflow-x:auto"><table class="items"><thead><tr><th>${kind === 'week' ? 'Week' : 'Month'}</th><th>Orders taken</th><th>Delivered</th><th>Value delivered</th><th>WhatsApp sent</th><th>≈ Cost</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-  <p class="muted" style="font-size:12.5px;margin:12px 0 0">Messages counted from the dashboard's own records: thank-you, order updates, part deliveries, morning work messages and wishes. Estimate per message ₹${R.rates.utility} (₹${R.rates.marketing} for a wish), Meta's rate plus Gupshup's fees — Gupshup's bill is the exact figure. Replies from the assistant on the shop's number are counted on the SD Ventures side, not here.</p>`;
+    <div class="card kpi" style="grid-column:span 3"><small>By kind</small><div style="margin-top:6px">${esc(msgs(R.total.messages))}</div></div></div>
+  <div class="card" style="margin-top:14px;overflow-x:auto"><table class="items"><thead><tr><th>${kind === 'week' ? 'Week' : 'Month'}</th><th>Orders taken</th><th>Delivered</th><th>Value delivered</th><th>WhatsApp sent</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="muted" style="font-size:12.5px;margin:12px 0 0">Messages counted from the dashboard's own records: thank-you, order updates, part deliveries, morning work messages and wishes. Replies from the assistant on the shop's number are counted on the SD Ventures side, not here.</p>`;
 }
 async function loadStaff(){
   if (!isOwner()) return;
@@ -284,6 +333,7 @@ function filtered(){
   return q ? DB.jobs.filter(j => [j.no, j.customer.name, j.customer.phone, j.site].join(' ').toLowerCase().includes(q)) : DB.jobs;
 }
 
+const boardScope = () => { try { const v = localStorage.getItem('wsBoardScope'); return v === 'week' || v === 'month' ? v : 'all'; } catch (e) { return 'all'; } };
 const boardPeriod = () => { try { return localStorage.getItem('wsBoardPeriod') === 'month' ? 'month' : 'week'; } catch (e) { return 'week'; } };
 function periodStart(kind){                                   // Monday of this week, or the 1st of this month
   const d = new Date(new Date().toDateString());
@@ -291,8 +341,13 @@ function periodStart(kind){                                   // Monday of this 
   return d;
 }
 function viewBoard(){
-  const since = periodStart(boardPeriod()), mine = myDuties();
-  const jobs = filtered().filter(j => !j.stages.delivered || new Date(j.stages.delivered.at) >= since);   // older ones: All orders and Reports
+  const scope = boardScope(), from = scope === 'all' ? null : periodStart(scope), mine = myDuties();
+  // This week / this month: a fresh board of the orders taken in it. Older orders still in
+  // progress are not hidden away: a line offers them. Everything: the board as it always was.
+  const older = from ? filtered().filter(j => new Date(j.createdAt) < from && !j.stages.delivered) : [];
+  let jobs = from ? filtered().filter(j => new Date(j.createdAt) >= from)
+    : filtered().filter(j => !j.stages.delivered || new Date(j.stages.delivered.at) >= periodStart(boardPeriod()));   // older ones: All orders and Reports
+  if (from && state.showOlder) jobs = jobs.concat(older);
   const open = jobs.filter(j => doneCount(j) < STAGES.length);
   const awaiting = jobs.filter(j => j.stages.ordered && !j.stages.arrived);
   const ready = jobs.filter(j => j.stages.arrived && !j.stages.dispatch);
@@ -300,7 +355,7 @@ function viewBoard(){
   const due = jobs.reduce((a, j) => a + Math.max(0, (j.amount || 0) - (j.advance || 0)), 0);
   const cols = STAGES.map(s => {
     const here = jobs.filter(j => statusOf(j).key === s.key).sort((a, b) => a.number - b.number);   // an order sits in the step it has reached
-    const pick = s.key !== 'delivered' ? '' : `<span class="periods">${[['week', 'This week'], ['month', 'This month']].map(([k, t]) => `<button class="${boardPeriod() === k ? 'on' : ''}" data-bperiod="${k}">${t}</button>`).join('')}</span>`;
+    const pick = s.key !== 'delivered' || from ? '' : `<span class="periods">${[['week', 'This week'], ['month', 'This month']].map(([k, t]) => `<button class="${boardPeriod() === k ? 'on' : ''}" data-bperiod="${k}">${t}</button>`).join('')}</span>`;
     return `<div class="col"><h3>${esc(s.label)}${pick} <span>${here.length}</span></h3>
       ${here.map(j => cardHTML(j, mine)).join('') || '<p class="muted" style="font-size:12px;margin:6px 4px">Nothing here.</p>'}</div>`;
   }).join('');
@@ -308,13 +363,16 @@ function viewBoard(){
   return `<div class="row between"><div><h1 class="h1">Plyboard</h1><p class="sub">${isOwner() ? 'Every order, in the step it has reached. Click an order to open it.'
       : mine.length ? `Your duty today: <b>${mine.map(k => stage(k).label).join(' and ')}</b>. ${mineCount} order${mineCount === 1 ? ' is' : 's are'} waiting for you (outlined in gold).` : 'You have no duty set for today — ask the owner.'}</p></div>
     ${myDuties().includes('received') ? '<button class="btn btn--gold" data-view="new">+ New order</button>' : ''}</div>
+    <div class="row between" style="margin-top:12px;gap:10px"><div class="tabs">${[['week', 'This week'], ['month', 'This month'], ['all', 'Everything']].map(([k, t]) => `<button class="${scope === k ? 'on' : ''}" data-bscope="${k}">${t}</button>`).join('')}</div>
+      ${isOwner() ? `<div class="row"><a class="btn btn--sm" href="/board/csv/?period=${scope}">Save as CSV</a><a class="btn btn--sm" href="/board/print/?period=${scope}" target="_blank" rel="noopener">Save as PDF</a></div>` : ''}</div>
+    ${older.length ? `<p class="note" style="margin:12px 0 0">${older.length} order${older.length === 1 ? '' : 's'} taken before ${scope === 'week' ? 'this week' : 'this month'} ${older.length === 1 ? 'is' : 'are'} still in progress. <a href="#board" data-older>${state.showOlder ? 'Hide them' : 'Show them'}</a></p>` : ''}
     <div class="kpis">
       <div class="card kpi"><small>Open orders</small><b>${open.length}</b></div>
       <div class="card kpi"><small>Waiting for material to arrive</small><b>${awaiting.length}</b></div>
       <div class="card kpi"><small>Material in, ready to dispatch</small><b>${ready.length}</b></div>
       ${isOwner() ? `<div class="card kpi"><small>Balance due (orders shown)</small><b class="mono">${rupees(due)}</b></div>` : `<div class="card kpi"><small>Past promised date</small><b>${late.length}</b></div>`}
     </div>
-    ${jobs.length ? `<div class="board">${cols}</div>` : `<div class="card sec"><b>No orders yet.</b><p class="sub">${state.q ? 'Nothing matches that search.' : 'The first one starts with "+ New order".'}</p></div>`}`;
+    ${jobs.length || from ? `<div class="board">${cols}</div>` : `<div class="card sec"><b>No orders yet.</b><p class="sub">${state.q ? 'Nothing matches that search.' : 'The first one starts with "+ New order".'}</p></div>`}`;
 }
 function cardHTML(j, mine){
   const n = nextStage(j), late = n && new Date(j.due) < new Date(new Date().toDateString());
@@ -705,7 +763,7 @@ function viewMessages(){
   ${top}
   ${block('thanks')}${block('update')}${block('part')}${block('work')}
   <div class="card sec" style="margin-top:22px"><div class="row between"><div><b style="font-size:16px">Birthday &amp; anniversary wishes</b>
-      <div class="muted">Sent by themselves on the day, at the morning-message time, to customers whose dates were entered on an order. Once a year each. WhatsApp counts wishes as marketing messages (about ₹0.8–0.9 each) — ask customers before entering their dates.</div></div>
+      <div class="muted">Sent by themselves on the day, at the morning-message time, to customers whose dates were entered on an order. Once a year each. WhatsApp counts wishes as marketing messages — ask customers before entering their dates.</div></div>
     <button class="btn btn--sm ${wa.greetings_on ? 'btn--dark' : ''}" data-greet>${wa.greetings_on ? 'On' : 'Off'}</button></div></div>
   ${block('birthday')}${block('anniversary')}`;
 }
@@ -762,22 +820,25 @@ function render(){
   nav();
   if (!loaded) return;
   const v = state.view;
-  $('#app').innerHTML = v === 'board' ? viewBoard() : v === 'list' ? viewList() : v === 'job' ? viewJob() : v === 'new' || v === 'edit' ? viewNew() : v === 'material' ? viewMaterial() : v === 'team' ? viewTeam() : v === 'chats' ? viewChats() : v === 'messages' ? viewMessages() : v === 'reports' ? viewReports() : viewStaff();
+  $('#app').innerHTML = v === 'board' ? viewBoard() : v === 'list' ? viewList() : v === 'job' ? viewJob() : v === 'new' || v === 'edit' ? viewNew() : v === 'material' ? viewMaterial() : v === 'team' ? viewTeam() : v === 'chats' ? viewChats() : v === 'messages' ? viewMessages() : v === 'reports' ? viewReports() : v === 'directory' ? viewDirectory() : v === 'customer' ? viewCustomer() : viewStaff();
   const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight;               // a chat opens at its newest message
 }
 function fromHash(){
   const [v, j] = location.hash.replace('#', '').split('/');
-  state.view = ['board', 'list', 'job', 'new', 'material', 'team', 'chats', 'messages', 'staff', 'reports'].includes(v) ? v : v === 'edit' && j ? 'job' : 'board';
+  state.view = ['board', 'list', 'job', 'new', 'material', 'team', 'chats', 'messages', 'staff', 'reports', 'directory', 'customer'].includes(v) ? v : v === 'edit' && j ? 'job' : 'board';
   state.job = j || null;
   if (state.view === 'job' && state.job) loadJob(state.job);
   if (state.view === 'staff') loadStaff();
   if (state.view === 'reports') loadReports();
+  if (state.view === 'directory') loadDirectory();
+  if (state.view === 'customer') loadCustomer(state.job);
   if (state.view === 'chats') openChats(state.job);
   render();
 }
 $('#q').addEventListener('input', e => { state.q = e.target.value; if (!['board', 'list'].includes(state.view)) state.view = 'list'; render(); });
 document.addEventListener('input', e => {
   if (e.target.id === 'chat-reply') { chat.draft = e.target.value; return; }
+  if (e.target.id === 'dir-q') { state.dirQ = e.target.value; const l = $('#dir-list'); if (l && DB.directory) l.innerHTML = directoryRows(); return; }
   if (e.target.dataset.dq) { state.dq[e.target.dataset.dq] = e.target.value; return; }   // kept across a background repaint
   if (e.target.id === 'f-phone' && state.view === 'new' && /^[6-9]\d{9}$/.test(e.target.value.trim())) { knownCustomer(e.target.value.trim()); return; }
   const key = e.target.dataset.tpl; if (!key) return;                       // live preview while the wording is typed
@@ -795,7 +856,7 @@ document.addEventListener('change', e => {
   patchStaff(+id, {[field]:value});
 });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob],[data-delopen],[data-delcancel],[data-delsave],[data-dqall],[data-delrm],[data-greet],[data-bperiod],[data-rperiod]');
+  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob],[data-delopen],[data-delcancel],[data-delsave],[data-dqall],[data-delrm],[data-greet],[data-bperiod],[data-rperiod],[data-bscope],[data-older],[data-cust],[data-custedit],[data-custsave],[data-custnew]');
   if (!t) return;
   const d = t.dataset;
   if (d.view) { e.preventDefault(); readDraft(); return go(d.view); }
@@ -917,6 +978,23 @@ document.addEventListener('click', async e => {
     try { const r = await api('POST', path); DB.templates = r.templates; DB.whatsapp = r.whatsapp; toast(d.wasubmit ? 'Sent to WhatsApp for approval. It usually answers within a few hours.' : 'warefresh' in d ? 'Approvals checked.' : 'Replies are on.'); }
     catch (err) { toast(err.message, true); await refresh(true); }
     return render();
+  }
+  if (d.bscope) { try { localStorage.setItem('wsBoardScope', d.bscope); } catch (err) {} state.showOlder = false; return render(); }
+  if ('older' in d) { e.preventDefault(); state.showOlder = !state.showOlder; return render(); }
+  if (d.cust) { e.preventDefault(); return go('customer', d.cust); }
+  if ('custedit' in d) { state.custEdit = !state.custEdit; return render(); }
+  if ('custsave' in d) {
+    const name = $('#c-name').value.trim(), address = $('#c-address').value.trim();
+    if (!name) return toast('Enter a name.', true);
+    t.disabled = true;
+    try { DB.customer = await api('PATCH', `directory/${state.job}/`, {name, address}); DB.directory = null; state.custEdit = false; toast('Saved.'); }
+    catch (err) { t.disabled = false; toast(firstError(err), true); }
+    return render();
+  }
+  if ('custnew' in d) {
+    const c = DB.customer.customer;
+    state.draft = {...blankDraft(), name:c.name, phone:c.phone, site:c.address || '', bday:c.birthday || '', anniv:c.anniversary || ''};
+    return go('new');
   }
   if (d.bperiod) { try { localStorage.setItem('wsBoardPeriod', d.bperiod); } catch (err) {} return render(); }
   if (d.rperiod) { state.rperiod = d.rperiod; DB.reports = null; loadReports(); return render(); }

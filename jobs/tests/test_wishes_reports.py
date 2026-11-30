@@ -89,7 +89,7 @@ class ReportTests(WhatsAppTestCase):
         week = res.json()["data"]["rows"][0]
         self.assertEqual((week["taken"], week["delivered"], week["value"]), (1, 1, NEW_JOB["amount"]))
         self.assertEqual(week["messages"]["update"], 1)
-        self.assertAlmostEqual(week["cost"], round(reports.UTILITY_RUPEES, 2), places=2)
+        self.assertNotIn("cost", week)   # counts only: no rupees for messages on screen
 
     def test_the_csv_and_the_printable_page(self):
         job = self.new_job()
@@ -107,3 +107,56 @@ class ReportTests(WhatsAppTestCase):
         start = timezone.localdate().isoformat()
         self.assertEqual(self.client_for(self.aman).get("/api/v1/reports/").status_code, 403)
         self.assertEqual(self.client_for(self.aman).get(f"/reports/csv/?period=week&start={start}").status_code, 404)
+
+
+class DirectoryTests(WhatsAppTestCase):
+    """Everyone the shop has taken an order from, one entry per phone, with all their orders."""
+
+    def test_one_entry_per_phone_with_totals_and_latest_site(self):
+        self.new_job()
+        self.new_job(customer_name="Rajesh Meena (Meena Interiors)", site="Talwandi")
+        self.new_job(customer_name="Sunita Jain", customer_phone="9829099999", site="Dadabari")
+        res = self.client_for(self.owner).get("/api/v1/directory/")
+        people = res.json()["data"]["results"]
+        self.assertEqual([p["phone"] for p in people], [NEW_JOB["customer_phone"], "9829099999"])
+        rajesh = people[0]
+        self.assertEqual((rajesh["orders"], rajesh["address"], rajesh["name"]), (2, "Talwandi", "Rajesh Meena (Meena Interiors)"))
+        self.assertEqual(rajesh["value"], 2 * NEW_JOB["amount"])
+
+    def test_a_customer_page_lists_every_order_and_takes_an_address(self):
+        first = self.new_job()
+        second = self.new_job()
+        url = f"/api/v1/directory/{NEW_JOB['customer_phone']}/"
+        data = self.client_for(self.owner).get(url).json()["data"]
+        self.assertEqual([o["no"] for o in data["orders"]], [second["no"], first["no"]])
+        res = self.client_for(self.owner).patch(url, {"name": "Meena Interiors", "address": "12, Talwandi, Kota"}, format="json")
+        self.assertEqual(res.json()["data"]["customer"]["address"], "12, Talwandi, Kota")
+        listed = self.client_for(self.owner).get("/api/v1/directory/").json()["data"]["results"][0]
+        self.assertEqual((listed["name"], listed["address"]), ("Meena Interiors", "12, Talwandi, Kota"))
+
+    def test_the_directory_is_the_owners(self):
+        self.new_job()
+        self.assertEqual(self.client_for(self.aman).get("/api/v1/directory/").status_code, 403)
+        self.assertEqual(self.client_for(self.owner).get("/api/v1/directory/9000000000/").status_code, 403)
+
+
+class BoardExportTests(WhatsAppTestCase):
+    def test_this_weeks_board_as_csv_and_printable(self):
+        job = self.new_job()
+        res = self.client_for(self.owner).get("/board/csv/?period=week")
+        text = res.content.decode("utf-8-sig")
+        self.assertIn("Order no.,Customer,Phone,Site,Items,Step reached", text)
+        self.assertIn(f"{job['no']},{NEW_JOB['customer_name']}", text)
+        page = self.client_for(self.owner).get("/board/print/?period=month")
+        self.assertContains(page, "Plyboard · this month")
+        self.assertContains(page, job["no"])
+
+    def test_an_older_order_is_not_in_this_weeks_list(self):
+        job = self.new_job()
+        from jobs.models import Job
+        Job.objects.filter(number=job["number"]).update(created_at=timezone.now() - timedelta(days=40))
+        self.assertNotIn(job["no"], self.client_for(self.owner).get("/board/csv/?period=week").content.decode("utf-8-sig"))
+        self.assertIn(job["no"], self.client_for(self.owner).get("/board/csv/?period=all").content.decode("utf-8-sig"))
+
+    def test_saving_the_board_is_the_owners(self):
+        self.assertEqual(self.client_for(self.aman).get("/board/csv/?period=week").status_code, 404)

@@ -152,6 +152,11 @@ class MessageSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["thanks", "update"])
 
 
+class CustomerSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=120)
+    address = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
 class GreetingsSerializer(serializers.Serializer):
     on = serializers.BooleanField()
 

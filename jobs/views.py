@@ -98,6 +98,32 @@ def report_print(request):
         "rows": [reports.row_for(job) for job in orders], "value": sum(job.amount for job in orders)})
 
 
+def _board_kind(request):
+    if not request.user.is_owner:
+        raise Http404
+    kind = request.GET.get("period")
+    return kind if kind in reports.BOARD_LABELS else "all"
+
+
+@login_required
+def board_csv(request):
+    kind = _board_kind(request)
+    response = HttpResponse(reports.board_csv(kind), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="woodstar-plyboard-{kind}-{timezone.localdate().isoformat()}.csv"'
+    return response
+
+
+@login_required
+def board_print(request):
+    kind = _board_kind(request)
+    jobs = reports.board_orders(kind)
+    header = [h for h in reports.BOARD_HEADER if h != "Step reached"]
+    groups = [{"label": stage["label"], "rows": [[c for i, c in enumerate(reports.board_row(j)) if i != 5] for j in jobs
+                                                  if reports.reached(j)["key"] == stage["key"]]} for stage in STAGES]
+    return render(request, "board_print.html", {"label": reports.BOARD_LABELS[kind], "groups": groups,
+                                                "header": header, "total": len(jobs)})
+
+
 def _how_much(item):
     gone = material.delivered_of(item)
     return "All delivered ✓" if gone >= item.qty else f"{gone} of {item.qty} delivered" if gone else "Still to come"

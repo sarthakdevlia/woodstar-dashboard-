@@ -228,6 +228,8 @@ class Customer(models.Model):
     lang = models.CharField(max_length=2, choices=LANG_CHOICES, default="en")
     birthday = models.CharField(max_length=5, blank=True)      # "MM-DD", no year
     anniversary = models.CharField(max_length=5, blank=True)   # "MM-DD"
+    # Set by the owner in the Directory; until then the Directory shows their latest order's site.
+    address = models.CharField(max_length=200, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

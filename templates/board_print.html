@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Plyboard {{ label }}{% endblock %}
+{% block body %}
+<main class="report">
+  <div class="row between noprint" style="margin-bottom:16px"><a class="btn btn--sm" href="/#board">← Back to Plyboard</a>
+    <button class="btn btn--gold btn--sm" onclick="window.print()">Print / Save as PDF</button></div>
+  <div class="report__head">{% include "_logo.html" %}<div><h1 class="h1" style="margin:0">Plyboard · {{ label }}</h1>
+    <p class="sub">{{ total }} order{{ total|pluralize }} · made {% now "j M Y, g:i a" %}</p></div></div>
+  {% for group in groups %}
+  <h2 style="font-size:15px;margin:18px 0 6px">{{ group.label }} <span class="muted">({{ group.rows|length }})</span></h2>
+  <table class="items report__table">
+    <thead><tr>{% for h in header %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in group.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="{{ header|length }}" class="muted">Nothing here.</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endfor %}
+</main>
+{% endblock %}
