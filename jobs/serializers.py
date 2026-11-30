@@ -38,8 +38,15 @@ class JobFieldsMixin:
         return attrs
 
 
+# A birthday or anniversary: month and day, no year. Blank clears it.
+DAY_OF_YEAR = r"^((0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$"
+DAY_ERROR = {"invalid": "Pick both the day and the month."}
+
+
 class JobCreateSerializer(JobFieldsMixin, serializers.ModelSerializer):
     customer_phone = serializers.RegexField(PHONE, error_messages=PHONE_ERROR)
+    birthday = serializers.RegexField(DAY_OF_YEAR, error_messages=DAY_ERROR, required=False, allow_blank=True)
+    anniversary = serializers.RegexField(DAY_OF_YEAR, error_messages=DAY_ERROR, required=False, allow_blank=True)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
     advance = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
     items = ItemSerializer(many=True, allow_empty=False, max_length=50)
@@ -50,7 +57,7 @@ class JobCreateSerializer(JobFieldsMixin, serializers.ModelSerializer):
     class Meta:
         model = Job
         fields = ["customer_name", "customer_phone", "site", "contractor", "mode", "due", "notes", "lang",
-                  "amount", "advance", "items"]
+                  "amount", "advance", "items", "birthday", "anniversary"]
 
 
 class EditItemSerializer(ItemSerializer):
@@ -62,6 +69,8 @@ class JobUpdateSerializer(JobFieldsMixin, serializers.ModelSerializer):
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
     advance = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
     items = EditItemSerializer(many=True, required=False, allow_empty=False, max_length=50)
+    birthday = serializers.RegexField(DAY_OF_YEAR, error_messages=DAY_ERROR, required=False, allow_blank=True)
+    anniversary = serializers.RegexField(DAY_OF_YEAR, error_messages=DAY_ERROR, required=False, allow_blank=True)
 
     def validate_items(self, items):
         # a partial update would otherwise let an item through without its kind or quantity
@@ -72,7 +81,7 @@ class JobUpdateSerializer(JobFieldsMixin, serializers.ModelSerializer):
     class Meta:
         model = Job
         fields = ["customer_name", "customer_phone", "site", "contractor", "mode", "due", "notes", "lang", "amount", "advance",
-                  "items"]
+                  "items", "birthday", "anniversary"]
 
 
 def _stamp(dt):
@@ -141,6 +150,10 @@ class SentSerializer(serializers.Serializer):
 
 class MessageSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["thanks", "update"])
+
+
+class GreetingsSerializer(serializers.Serializer):
+    on = serializers.BooleanField()
 
 
 class DeliveryLineSerializer(serializers.Serializer):

@@ -1,6 +1,7 @@
 import hmac
 import json
 import logging
+from datetime import datetime
 
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
@@ -12,7 +13,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from . import material, whatsapp
+from . import material, reports, whatsapp
 from .catalog import CATEGORIES, SHOP, TEMPLATE_DEFAULTS, item_line
 from .models import Job
 from .serializers import me_to_dict
@@ -66,6 +67,35 @@ def app(request):
             "templateDefaults": TEMPLATE_DEFAULTS, "roles": ROLE_CHOICES, "langs": LANG_CHOICES,
         },
     })
+
+
+def _owner_report(request):
+    """(kind, start) from the query, or a 404 — reports are the owner's."""
+    if not request.user.is_owner:
+        raise Http404
+    kind = request.GET.get("period") if request.GET.get("period") in ("week", "month") else "week"
+    try:
+        day = datetime.strptime(request.GET.get("start", ""), "%Y-%m-%d").date()
+    except ValueError:
+        raise Http404
+    return kind, reports.period_start(day, kind)
+
+
+@login_required
+def report_csv(request):
+    kind, start = _owner_report(request)
+    response = HttpResponse(reports.as_csv(start, kind), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="woodstar-orders-{kind}-{start.isoformat()}.csv"'
+    return response
+
+
+@login_required
+def report_print(request):
+    kind, start = _owner_report(request)
+    orders = reports.orders_in(start, kind)
+    return render(request, "report_print.html", {
+        "label": reports.label(start, kind), "orders": orders, "header": reports.HEADER,
+        "rows": [reports.row_for(job) for job in orders], "value": sum(job.amount for job in orders)})
 
 
 def _how_much(item):

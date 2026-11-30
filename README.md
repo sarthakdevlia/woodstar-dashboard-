@@ -1,7 +1,7 @@
 # WoodStar Plylam — order dashboard
 
 Every order is an order that moves through five steps:
-**Order received → Material ordered → Material received → Dispatch → Delivered.**
+**Order received → Material ordered → Material ready → Dispatch → Delivered.**
 Each day the owner gives every worker a duty; each worker ticks only the steps of their duty; the
 customer follows the card from a link.
 
@@ -32,7 +32,7 @@ Django app with staff logins. Built on the same pattern as the Delta Designs wor
   one is called off). Its number is kept in `deleted_orders` so no later order reuses it, and the
   customer's link then says the order is no longer available.
 - Material (*Material ordered* menu, `jobs/material.py`) is handled by the owner and by whoever is on
-  *Order received*, *Material ordered* or *Material received* that day. It never ticks an order's steps.
+  *Order received*, *Material ordered* or *Material ready* that day. It never ticks an order's steps.
 - Five failed sign-ins lock that username out for 15 minutes.
 - The customer's link (`/t/<token>/`) needs no login, shows only that order, and is not guessable.
 
@@ -129,6 +129,23 @@ the others): what went in this delivery and what is still to come, items still w
 reading "Partly delivered. Delivered so far: …. Still to come: …" (`material.part_delivered`). The delivery is
 saved whether or not the message goes. Deliveries never tick the *Delivered* step; staff tick it once
 everything has gone.
+
+## Birthday and anniversary wishes
+
+New order and Edit order take an optional birthday and anniversary (day and month), kept per customer by
+phone (`Customer`), and filled in again when that number places another order. The same Cron Job
+(`send_daily_work`) sends the *Birthday wish* / *Anniversary wish* templates (`jobs/greetings.py`) on the day,
+once the morning time has come, every day of the week, once per customer and year (`GreetingSent`), while the
+owner has them switched on under *WhatsApp messages*. They are submitted to WhatsApp as **MARKETING**
+(the order messages are UTILITY), which costs more per message.
+
+## Reports
+
+Owner only. Weekly (Monday–Sunday) or monthly: orders taken, delivered, value delivered, and the WhatsApp
+messages the dashboard sent with an estimated cost (`jobs/reports.py`; rates there are estimates, Gupshup's
+bill is exact). Each period has *Download CSV* (`/reports/csv/`) and *Print / PDF* (`/reports/print/`). Made
+from the database on request; nothing is stored. Plyboard's Delivered column shows *This week* or *This
+month*; the order list loads deliveries from the last 31 days, older ones via *Show them*.
 
 ## Customer chats
 

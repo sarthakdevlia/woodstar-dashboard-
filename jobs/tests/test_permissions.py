@@ -10,7 +10,7 @@ class CheckTickTests(SimpleTestCase):
 
     def test_worker_cannot_tick_a_step_that_is_not_their_duty(self):
         reason = check_tick(False, ["ordered"], "arrived", {"received", "ordered"}, on_duty=["Salim"])
-        self.assertEqual(reason, '"Material received" is Salim\'s duty today, not yours.')
+        self.assertEqual(reason, '"Material ready" is Salim\'s duty today, not yours.')
         self.assertIn("nobody's duty", check_tick(False, [], "arrived", {"received", "ordered"}))
 
     def test_worker_must_follow_the_order(self):

@@ -4,7 +4,7 @@ from a supplier, and the purchases that bring them in.
 An item starts "not checked". Whoever takes the order, orders from suppliers or receives
 material marks it in stock or from a supplier; a purchase gathers items for one supplier,
 is ordered, then received. Nothing here ticks an order's steps — "Material ordered" and
-"Material received" stay the staff's own ticks.
+"Material ready" stay the staff's own ticks.
 """
 
 from datetime import timedelta
@@ -213,7 +213,7 @@ def _open_purchase(purchase_id):
 
 @transaction.atomic
 def receive(user, purchase_id):
-    """The material is in. The orders' own "Material received" ticks stay with the staff."""
+    """The material is in. The orders' own "Material ready" ticks stay with the staff."""
     _require(user)
     purchase = _open_purchase(purchase_id)
     purchase.status, purchase.received_at, purchase.received_by_name = Purchase.RECEIVED, timezone.now(), user.name

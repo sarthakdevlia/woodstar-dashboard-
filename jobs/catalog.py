@@ -57,6 +57,23 @@ TEMPLATE_DEFAULTS = {
         "hi": "नमस्ते {name}, {shop} से आपके ऑर्डर {order} का कुछ सामान आज पहुँचा दिया गया है: {delivered}। "
               "बाकी: {pending}। यहाँ देखें: {link} धन्यवाद।",
     },
+    # Wishes are marketing to WhatsApp (they sell nothing, but they are not about an order).
+    "birthday": {
+        "title": "Birthday wish", "to": "A customer, on their birthday, by itself", "category": "MARKETING",
+        "blanks": ["name", "shop"], "required": ["name"],
+        "en": "Dear {name}, wishing you a very happy birthday from all of us at {shop}! "
+              "May the year ahead bring you joy, good health and success.",
+        "hi": "प्रिय {name}, {shop} परिवार की ओर से आपको जन्मदिन की हार्दिक शुभकामनाएँ! "
+              "आने वाला वर्ष आपके लिए खुशियाँ, अच्छा स्वास्थ्य और सफलता लेकर आए।",
+    },
+    "anniversary": {
+        "title": "Anniversary wish", "to": "A customer, on their wedding anniversary, by itself", "category": "MARKETING",
+        "blanks": ["name", "shop"], "required": ["name"],
+        "en": "Dear {name}, warm wishes on your anniversary from all of us at {shop}! "
+              "Wishing you many more happy years together.",
+        "hi": "प्रिय {name}, {shop} परिवार की ओर से आपको विवाह वर्षगांठ की हार्दिक शुभकामनाएँ! "
+              "आप दोनों का साथ यूँ ही खुशियों से भरा रहे।",
+    },
     "thanks": {
         "title": "Thank-you when the order is taken", "to": "The customer, by itself, the moment the order is saved",
         "blanks": ["name", "order", "link", "shop"], "required": ["order"],

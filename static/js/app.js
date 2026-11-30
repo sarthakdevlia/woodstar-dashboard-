@@ -83,7 +83,7 @@ const trackUrl = j => location.origin + j.track;
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (m, k) => values[k] ?? m);
 
 /* who is signed in, and what they may tick today */
-const state = {view:'board', job:null, detail:null, q:'', all:false, draft:null, lastCat:'ply', tplLang:{work:'en', thanks:'en', update:'en', part:'en'}, tplDraft:{}, deliver:null, dq:{}, matTab:'check', picked:{}, placed:null};
+const state = {view:'board', job:null, detail:null, q:'', all:false, draft:null, lastCat:'ply', tplLang:{work:'en', thanks:'en', update:'en', part:'en', birthday:'en', anniversary:'en'}, tplDraft:{}, deliver:null, dq:{}, matTab:'check', picked:{}, placed:null};
 const isOwner = () => ME.is_owner;
 const duties = id => DB.roster[id] || [];
 const myDuties = () => ME.duties || [];
@@ -153,8 +153,8 @@ async function toggle(j, key){
    Views
 ================================================================= */
 const VIEWS = [
-  {k:'board', t:'Floor board'}, {k:'list', t:'All orders'}, {k:'new', t:'+ New order'}, {k:'material', t:'Material ordered', material:true}, {k:'team', t:"Today's team"},
-  {k:'chats', t:'Customer chats', chats:true}, {k:'messages', t:'WhatsApp messages', owner:true}, {k:'staff', t:'Staff & logins', owner:true},
+  {k:'board', t:'Plyboard'}, {k:'list', t:'All orders'}, {k:'new', t:'+ New order'}, {k:'material', t:'Material ordered', material:true}, {k:'team', t:"Today's team"},
+  {k:'chats', t:'Customer chats', chats:true}, {k:'messages', t:'WhatsApp messages', owner:true}, {k:'reports', t:'Reports', owner:true}, {k:'staff', t:'Staff & logins', owner:true},
 ];
 function nav(){
   const fresh = chat.list ? chat.list.filter(isNew).length : 0;
@@ -166,6 +166,7 @@ function go(view, job){
   state.view = view; state.job = job || null; location.hash = job ? `${view}/${job}` : view;
   if (view === 'job') loadJob(job);
   if (view === 'staff') loadStaff();
+  if (view === 'reports') loadReports();
   if (view === 'chats') openChats(job);
   render(); scrollTo(0, 0);
 }
@@ -177,6 +178,29 @@ async function loadJob(no, again){
     takeJob(j); if (!again || !typing) render();
   }
   catch (e) { if (state.job === no) { state.detail = {no, missing:true}; render(); } }
+}
+async function loadReports(){
+  if (!isOwner()) return;
+  const kind = state.rperiod || 'week';
+  try { DB.reports = await api('GET', `reports/?period=${kind}`); if (state.view === 'reports') render(); } catch (e) { toast(e.message, true); }
+}
+function viewReports(){
+  if (!isOwner()) return '<h1 class="h1">Reports</h1><p class="sub">Reports are for the owner.</p>';
+  const kind = state.rperiod || 'week', R = DB.reports;
+  const tabs = `<div class="tabs">${[['week', 'Weekly'], ['month', 'Monthly']].map(([k, t]) => `<button class="${kind === k ? 'on' : ''}" data-rperiod="${k}">${t}</button>`).join('')}</div>`;
+  const head = `<div class="row between"><div><h1 class="h1">Reports</h1><p class="sub">Orders delivered each ${kind === 'week' ? 'week (Monday to Sunday)' : 'month'}, with a download for Excel and a printable page to save as PDF. Every order also stays searchable under All orders.</p></div>${tabs}</div>`;
+  if (!R || R.kind !== kind) return head + '<div class="loading">Making the report…</div>';
+  const msgs = c => Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${R.names[k]} ${n}`).join(' · ') || '—';
+  const q = r => `?period=${kind}&start=${r.start}`;
+  const rows = R.rows.map(r => `<tr><td><b>${esc(r.label)}</b></td><td class="mono">${r.taken}</td><td class="mono">${r.delivered}</td><td class="mono">${rupees(r.value)}</td>
+    <td><span class="mono">${r.sent}</span><div class="muted" style="font-size:11.5px">${esc(msgs(r.messages))}</div></td><td class="mono">₹${r.cost.toFixed(2)}</td>
+    <td style="white-space:nowrap"><a class="btn btn--sm" href="/reports/csv/${q(r)}">Download CSV</a> <a class="btn btn--sm" href="/reports/print/${q(r)}" target="_blank" rel="noopener">Print / PDF</a></td></tr>`).join('');
+  return `${head}
+  <div class="kpis"><div class="card kpi"><small>WhatsApp messages sent, all time</small><b>${R.total.sent}</b></div>
+    <div class="card kpi"><small>Estimated cost, all time</small><b class="mono">₹${R.total.cost.toFixed(2)}</b></div>
+    <div class="card kpi" style="grid-column:span 2"><small>By kind</small><div style="margin-top:6px">${esc(msgs(R.total.messages))}</div></div></div>
+  <div class="card" style="margin-top:14px;overflow-x:auto"><table class="items"><thead><tr><th>${kind === 'week' ? 'Week' : 'Month'}</th><th>Orders taken</th><th>Delivered</th><th>Value delivered</th><th>WhatsApp sent</th><th>≈ Cost</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="muted" style="font-size:12.5px;margin:12px 0 0">Messages counted from the dashboard's own records: thank-you, order updates, part deliveries, morning work messages and wishes. Estimate per message ₹${R.rates.utility} (₹${R.rates.marketing} for a wish), Meta's rate plus Gupshup's fees — Gupshup's bill is the exact figure. Replies from the assistant on the shop's number are counted on the SD Ventures side, not here.</p>`;
 }
 async function loadStaff(){
   if (!isOwner()) return;
@@ -260,8 +284,15 @@ function filtered(){
   return q ? DB.jobs.filter(j => [j.no, j.customer.name, j.customer.phone, j.site].join(' ').toLowerCase().includes(q)) : DB.jobs;
 }
 
+const boardPeriod = () => { try { return localStorage.getItem('wsBoardPeriod') === 'month' ? 'month' : 'week'; } catch (e) { return 'week'; } };
+function periodStart(kind){                                   // Monday of this week, or the 1st of this month
+  const d = new Date(new Date().toDateString());
+  if (kind === 'month') d.setDate(1); else d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return d;
+}
 function viewBoard(){
-  const jobs = filtered(), mine = myDuties();
+  const since = periodStart(boardPeriod()), mine = myDuties();
+  const jobs = filtered().filter(j => !j.stages.delivered || new Date(j.stages.delivered.at) >= since);   // older ones: All orders and Reports
   const open = jobs.filter(j => doneCount(j) < STAGES.length);
   const awaiting = jobs.filter(j => j.stages.ordered && !j.stages.arrived);
   const ready = jobs.filter(j => j.stages.arrived && !j.stages.dispatch);
@@ -269,11 +300,12 @@ function viewBoard(){
   const due = jobs.reduce((a, j) => a + Math.max(0, (j.amount || 0) - (j.advance || 0)), 0);
   const cols = STAGES.map(s => {
     const here = jobs.filter(j => statusOf(j).key === s.key).sort((a, b) => a.number - b.number);   // an order sits in the step it has reached
-    return `<div class="col"><h3>${esc(s.label)} <span>${here.length}</span></h3>
+    const pick = s.key !== 'delivered' ? '' : `<span class="periods">${[['week', 'This week'], ['month', 'This month']].map(([k, t]) => `<button class="${boardPeriod() === k ? 'on' : ''}" data-bperiod="${k}">${t}</button>`).join('')}</span>`;
+    return `<div class="col"><h3>${esc(s.label)}${pick} <span>${here.length}</span></h3>
       ${here.map(j => cardHTML(j, mine)).join('') || '<p class="muted" style="font-size:12px;margin:6px 4px">Nothing here.</p>'}</div>`;
   }).join('');
   const mineCount = isOwner() ? 0 : waitingFor(mine).length;
-  return `<div class="row between"><div><h1 class="h1">Floor board</h1><p class="sub">${isOwner() ? 'Every order, in the step it has reached. Click an order to open it.'
+  return `<div class="row between"><div><h1 class="h1">Plyboard</h1><p class="sub">${isOwner() ? 'Every order, in the step it has reached. Click an order to open it.'
       : mine.length ? `Your duty today: <b>${mine.map(k => stage(k).label).join(' and ')}</b>. ${mineCount} order${mineCount === 1 ? ' is' : 's are'} waiting for you (outlined in gold).` : 'You have no duty set for today — ask the owner.'}</p></div>
     ${myDuties().includes('received') ? '<button class="btn btn--gold" data-view="new">+ New order</button>' : ''}</div>
     <div class="kpis">
@@ -359,7 +391,7 @@ function deliverBox(j){
     <div class="row between"><div><b style="font-size:17px">Record delivery · ${j.no}</b><div class="muted">${esc(j.customer.name)} — how many of each item are going now?</div></div><button class="x" data-delcancel aria-label="Close">×</button></div>
     <div style="overflow-x:auto;margin-top:12px"><table class="items"><thead><tr><th>Item</th><th>Ordered</th><th>Delivered so far</th><th>Going now</th></tr></thead><tbody>
     ${open.map(i => `<tr><td>${esc(itemName(i))}</td><td class="mono">${i.qty} ${cat(i.cat).unit}</td><td class="mono">${i.delivered || 0}</td>
-      <td><span class="qty"><input type="number" min="0" max="${leftOf(i)}" inputmode="numeric" data-dq="${i.id}" value="${esc(state.dq[i.id] ?? '')}" placeholder="0" style="width:84px"><span>of ${leftOf(i)}</span></span> <button class="btn btn--sm btn--ghost" data-dqall="${i.id}:${leftOf(i)}">All</button></td></tr>`).join('')}
+      <td><span class="qty"><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" data-dq="${i.id}" value="${esc(state.dq[i.id] ?? '')}" placeholder="0" style="width:84px"><span>of ${leftOf(i)}</span></span> <button class="btn btn--sm btn--ghost" data-dqall="${i.id}:${leftOf(i)}">All</button></td></tr>`).join('')}
     </tbody></table></div>
     <label class="row" style="margin-top:14px;gap:8px;font-weight:600"><input type="checkbox" id="dq-notify" ${waReady() ? 'checked' : 'disabled'}> Send the customer a WhatsApp message${waReady() ? '' : " (the shop's number is not connected)"}</label>
     <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn" data-delcancel>Cancel</button><button class="btn btn--gold" data-delsave="${j.no}">Save delivery</button></div>
@@ -367,13 +399,31 @@ function deliverBox(j){
 }
 
 /* ---- new order */
-function blankDraft(){ return {name:'', phone:'', site:'', contractor:'', mode:'Pickup', lang:'en', due:new Date(Date.now() + 864e5).toISOString().slice(0, 10), notes:'', amount:'', advance:'', items:[]}; }
+function blankDraft(){ return {name:'', phone:'', site:'', contractor:'', mode:'Pickup', lang:'en', due:new Date(Date.now() + 864e5).toISOString().slice(0, 10), notes:'', amount:'', advance:'', bday:'', anniv:'', items:[]}; }
 const canEdit = () => myDuties().includes('received');             // the owner has every duty
 const formDraft = () => state.view === 'edit' ? state.edit : state.draft;
 function editDraft(j){
   return {no:j.no, name:j.customer.name, phone:j.customer.phone, site:j.site || '', contractor:j.contractor || '', mode:j.mode, lang:j.lang, due:j.due,
-    notes:j.notes || '', amount:j.amount || '', advance:j.advance || '',
+    notes:j.notes || '', amount:j.amount || '', advance:j.advance || '', bday:j.customer.birthday || '', anniv:j.customer.anniversary || '',
     items:j.items.map(i => ({...i, locked:i.purchase ? i.purchase.code : ''}))};
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function dayPick(key, value){                                  // value "MM-DD" or ''
+  const [m, dd] = (value || '').split('-');
+  return `<span class="row" style="gap:6px;flex-wrap:nowrap"><select id="f-${key}-d" aria-label="Day"><option value="">Day</option>${Array.from({length:31}, (_, i) => String(i + 1).padStart(2, '0')).map(v => `<option value="${v}" ${v === dd ? 'selected' : ''}>${+v}</option>`).join('')}</select>
+    <select id="f-${key}-m" aria-label="Month"><option value="">Month</option>${MONTHS.map((t, i) => { const v = String(i + 1).padStart(2, '0'); return `<option value="${v}" ${v === m ? 'selected' : ''}>${t}</option>`; }).join('')}</select></span>`;
+}
+async function knownCustomer(phone){
+  try {
+    const c = await api('GET', `customers/${phone}/`), d = state.draft; if (!d || !$('#f-phone') || $('#f-phone').value.trim() !== phone) return;   // typed on since
+    readDraft();
+    let filled = false;
+    for (const [k, v] of [['bday', c.birthday], ['anniv', c.anniversary]]) {
+      if (!v || d[k]) continue;
+      d[k] = v; const [m, dd] = v.split('-'); $(`#f-${k}-d`).value = dd; $(`#f-${k}-m`).value = m; filled = true;
+    }
+    if (filled) toast('Birthday / anniversary filled in from this customer\'s earlier order.');
+  } catch (err) { /* nothing known: leave the form alone */ }
 }
 function viewNew(){
   const editing = state.view === 'edit';
@@ -385,14 +435,14 @@ function viewNew(){
       <div style="grid-column:2/-1;align-self:center">${esc(itemLine(it))} <span class="muted" style="font-size:12.5px">· on ${esc(it.locked)} with the supplier, so it cannot be changed here. Cancel that purchase to change it.</span></div></div>`;
     return `<div class="line" data-line="${i}"><div class="cat">${c.label}<small>${c.fields.map(f => fieldLabel(c, f)).join(', ')}</small></div>
       ${c.fields.map(f => f === 'qty'
-        ? `<label>Quantity<span class="qty"><input type="number" min="1" inputmode="numeric" data-f="qty" value="${esc(it.qty || '')}" placeholder="0"><span>${c.unit}</span></span></label>`
+        ? `<label>Quantity<span class="qty"><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" data-f="qty" value="${esc(it.qty || '')}" placeholder="0"><span>${c.unit}</span></span></label>`
         : `<label>${fieldLabel(c, f)}<input list="dl-${c.key}-${f}" data-f="${f}" value="${esc(it[f] || '')}" placeholder="${(c[f] || []).length ? 'Choose or type' : 'Type it in'}" maxlength="60"><datalist id="dl-${c.key}-${f}">${(c[f] || []).map(b => `<option value="${esc(b)}">`).join('')}</datalist></label>`
       ).join('')}
       ${'<span></span>'.repeat(Math.max(0, 4 - c.fields.length))}
       <label>Material<select data-f="source">${SOURCES.map(([k, t]) => `<option value="${k}" ${k === (it.source || '') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <button class="x" data-remove="${i}" title="Remove this item">×</button></div>`; }).join('');
   return `<div class="row between"><div>${editing ? `<p class="tag" style="margin:0"><a href="#job/${d.no}" data-open="${d.no}" style="text-decoration:none">← ${d.no}</a></p><h1 class="h1">Edit ${d.no}</h1><p class="sub">Change what was taken down wrong. Ticked steps, the order number and the customer's tracking link stay as they are, and nothing is sent on WhatsApp.</p>`
-      : `<h1 class="h1">New order</h1><p class="sub">Fill in the customer, add what they're buying, save — the order goes onto the floor board as "Order received".</p>`}</div></div>
+      : `<h1 class="h1">New order</h1><p class="sub">Fill in the customer, add what they're buying, save — the order goes onto the Plyboard as "Order received".</p>`}</div></div>
   <div class="card sec" style="margin-top:16px"><div class="form">
     <label class="f">Customer name *<input id="f-name" value="${esc(d.name)}" placeholder="e.g. Rajesh Meena" autocomplete="off" maxlength="120"><span class="err" id="e-name"></span></label>
     <label class="f">Phone (WhatsApp) *<input id="f-phone" value="${esc(d.phone)}" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number"><span class="err" id="e-phone"></span></label>
@@ -401,6 +451,8 @@ function viewNew(){
     <label class="f">Pickup or delivery<select id="f-mode">${['Pickup', 'Delivery'].map(m => `<option ${m === d.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
     <label class="f">Promised date<input type="date" id="f-due" value="${esc(d.due)}"><span class="err" id="e-due"></span></label>
     <label class="f">WhatsApp messages in<select id="f-lang">${BOOT.langs.map(([k, t]) => `<option value="${k}" ${k === d.lang ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="f">Birthday <span class="muted" style="font-weight:600">(optional — for a wish on the day)</span>${dayPick('bday', d.bday)}<span class="err" id="e-bday"></span></label>
+    <label class="f">Anniversary <span class="muted" style="font-weight:600">(optional)</span>${dayPick('anniv', d.anniv)}<span class="err" id="e-anniv"></span></label>
   </div></div>
   <div class="card sec" style="margin-top:14px">
     <div class="row between"><b>Items</b><span class="muted" style="font-size:12.5px">Tap a category to add a line. Brands and sizes suggest as you type; anything else can be typed in.</span></div>
@@ -420,6 +472,7 @@ function viewNew(){
 function readDraft(){
   const d = formDraft(); if (!d || !['new', 'edit'].includes(state.view)) return;
   ['name', 'phone', 'site', 'contractor', 'mode', 'lang', 'due', 'notes', 'amount', 'advance'].forEach(k => { const el = $('#f-' + k); if (el) d[k] = el.value; });
+  ['bday', 'anniv'].forEach(k => { const dd = $(`#f-${k}-d`), mm = $(`#f-${k}-m`); if (dd && mm) d[k] = dd.value || mm.value ? `${mm.value}-${dd.value}` : ''; });
   document.querySelectorAll('[data-line]').forEach(row => { const it = d.items[+row.dataset.line]; row.querySelectorAll('[data-f]').forEach(inp => it[inp.dataset.f] = inp.value); });
 }
 async function createJob(btn){
@@ -434,6 +487,12 @@ async function createJob(btn){
   const body = {customer_name:d.name.trim(), customer_phone:d.phone.trim(), site:d.site.trim(), contractor:d.contractor.trim(), mode:d.mode, lang:d.lang, due:d.due, notes:d.notes.trim(),
     items:d.items.map(i => { const o = {category:i.cat, source:i.source || ''}; if (i.id) o.id = i.id; cat(i.cat).fields.forEach(f => o[f] = f === 'qty' ? Math.round(+i.qty) : (i[f] || '').trim()); return o; })};
   if (isOwner()) { body.amount = +d.amount || 0; body.advance = +d.advance || 0; }
+  for (const [k, field] of [['bday', 'birthday'], ['anniv', 'anniversary']]) {        // both parts, or neither
+    const [m, dd] = (d[k] || '').split('-'), half = !!m !== !!dd;
+    $(`#e-${k}`).textContent = half ? 'Pick both the day and the month.' : '';
+    if (half) return toast('Check the highlighted fields.', true);
+    body[field] = m && dd ? `${m}-${dd}` : '';
+  }
   btn.disabled = true;
   if (editing) {
     try { const j = await api('PATCH', `jobs/${d.no.replace(/\D/g, '')}/`, body); takeJob(j); state.edit = null; toast(`${j.no} saved.`); return go('job', j.no); }
@@ -449,7 +508,7 @@ async function createJob(btn){
 }
 
 /* ---- material: what is in the godown, what is bought from suppliers, and those purchases.
-   Ticking "Material ordered" / "Material received" on an order stays the staff's own job. */
+   Ticking "Material ordered" / "Material ready" on an order stays the staff's own job. */
 const SOURCES = [['', 'Not checked'], ['stock', 'In stock'], ['supplier', 'On order']];
 const materialAllowed = () => !!(DB.material && DB.material.allowed);
 const openJobs = () => DB.jobs.filter(j => !j.stages.delivered);
@@ -494,7 +553,7 @@ function poCard(p){
 }
 function viewMaterial(){
   const head = '<h1 class="h1">Material ordered</h1>';
-  if (!materialAllowed()) return `${head}<p class="sub">Material is handled by the owner, or by whoever has "Order received", "Material ordered" or "Material received" as a duty today.</p>`;
+  if (!materialAllowed()) return `${head}<p class="sub">Material is handled by the owner, or by whoever has "Order received", "Material ordered" or "Material ready" as a duty today.</p>`;
   const M = DB.material, jobs = openJobs();
   const unchecked = jobs.filter(j => j.items.some(i => !i.purchase && !i.source));
   const toOrder = jobs.filter(j => j.items.some(i => !i.purchase && i.source === 'supplier'));
@@ -515,7 +574,7 @@ function viewMaterial(){
         <label class="f">Note for the supplier (optional)<input id="po-note" maxlength="300" placeholder="e.g. deliver to the godown before 11 am"></label></div>
         <div class="row" style="margin-top:12px"><button class="btn btn--gold" data-place>Place purchase with the ticked items</button></div>`
       : '<p class="sub">Add a supplier first, under <a href="#material" data-mattab="suppliers">Suppliers</a>.</p>'}</div>` : ''}`;
-  else if (state.matTab === 'ordered') body = `<p class="sub">Purchases waiting to arrive. Mark one received when the material is in, then tick "Material received" on the orders it was for.</p>
+  else if (state.matTab === 'ordered') body = `<p class="sub">Purchases waiting to arrive. Mark one received when the material is in, then tick "Material ready" on the orders it was for.</p>
     ${ordered.map(poCard).join('') || emptyCard('Nothing waiting.')}`;
   else if (state.matTab === 'received') body = `<p class="sub">Purchases received in the last two weeks.</p>${received.map(poCard).join('') || emptyCard('Nothing received recently.')}`;
   else body = `<p class="sub">The people WoodStar buys from. A WhatsApp number lets you send them a purchase from your phone.</p>
@@ -605,9 +664,9 @@ function checkWording(key, text){
   return '';
 }
 const tplSample = () => ({name:'Ramesh', date:new Date().toLocaleDateString('en-IN', {day:'numeric', month:'long'}), duty:'Order material from suppliers', orders:'WS-1045 Priya Agarwal; WS-1046 Suresh Kumawat', shop:SHOP.name,
-  order:'WS-1043', status:'Material received', link:location.origin + '/t/…',
+  order:'WS-1043', status:'Material ready', link:location.origin + '/t/…',
   delivered:'Plywood: Excelent · 12 mm · 7 × 3 ft — 40 of 70 sheets', pending:'Plywood: Excelent · 12 mm · 7 × 3 ft — 30 sheets; Laminate: Liner o/w · 0.92 mm — 50 sheets (on order)'});
-const SENT_BY_NUMBER = ['thanks', 'update', 'work', 'part'];             // these go from the shop's number, so WhatsApp must approve them
+const SENT_BY_NUMBER = ['thanks', 'update', 'work', 'part', 'birthday', 'anniversary'];             // these go from the shop's number, so WhatsApp must approve them
 const APPROVAL = {not_submitted:['warn', 'Not sent for approval'], pending:['info', "Waiting for WhatsApp's approval"], approved:['ok', 'Approved by WhatsApp'],
   rejected:['bad', 'Rejected by WhatsApp'], failed:['bad', 'Could not be submitted']};
 function viewMessages(){
@@ -644,7 +703,11 @@ function viewMessages(){
         ${wa.via_assistant || wa.replies_on ? '<span class="pill ok">On</span>' : `<button class="btn btn--dark btn--sm" data-wareplies ${wa.can_reply ? '' : 'disabled title="Needs WHATSAPP_WEBHOOK_SECRET in the service settings"'}>Switch on</button>`}</div></div>`;
   return `<h1 class="h1">WhatsApp messages</h1><p class="sub">The messages the dashboard writes. Words in {curly brackets} are filled in for each person.</p>
   ${top}
-  ${block('thanks')}${block('update')}${block('part')}${block('work')}`;
+  ${block('thanks')}${block('update')}${block('part')}${block('work')}
+  <div class="card sec" style="margin-top:22px"><div class="row between"><div><b style="font-size:16px">Birthday &amp; anniversary wishes</b>
+      <div class="muted">Sent by themselves on the day, at the morning-message time, to customers whose dates were entered on an order. Once a year each. WhatsApp counts wishes as marketing messages (about ₹0.8–0.9 each) — ask customers before entering their dates.</div></div>
+    <button class="btn btn--sm ${wa.greetings_on ? 'btn--dark' : ''}" data-greet>${wa.greetings_on ? 'On' : 'Off'}</button></div></div>
+  ${block('birthday')}${block('anniversary')}`;
 }
 
 /* ---- staff & logins (owner) */
@@ -699,15 +762,16 @@ function render(){
   nav();
   if (!loaded) return;
   const v = state.view;
-  $('#app').innerHTML = v === 'board' ? viewBoard() : v === 'list' ? viewList() : v === 'job' ? viewJob() : v === 'new' || v === 'edit' ? viewNew() : v === 'material' ? viewMaterial() : v === 'team' ? viewTeam() : v === 'chats' ? viewChats() : v === 'messages' ? viewMessages() : viewStaff();
+  $('#app').innerHTML = v === 'board' ? viewBoard() : v === 'list' ? viewList() : v === 'job' ? viewJob() : v === 'new' || v === 'edit' ? viewNew() : v === 'material' ? viewMaterial() : v === 'team' ? viewTeam() : v === 'chats' ? viewChats() : v === 'messages' ? viewMessages() : v === 'reports' ? viewReports() : viewStaff();
   const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight;               // a chat opens at its newest message
 }
 function fromHash(){
   const [v, j] = location.hash.replace('#', '').split('/');
-  state.view = ['board', 'list', 'job', 'new', 'material', 'team', 'chats', 'messages', 'staff'].includes(v) ? v : v === 'edit' && j ? 'job' : 'board';
+  state.view = ['board', 'list', 'job', 'new', 'material', 'team', 'chats', 'messages', 'staff', 'reports'].includes(v) ? v : v === 'edit' && j ? 'job' : 'board';
   state.job = j || null;
   if (state.view === 'job' && state.job) loadJob(state.job);
   if (state.view === 'staff') loadStaff();
+  if (state.view === 'reports') loadReports();
   if (state.view === 'chats') openChats(state.job);
   render();
 }
@@ -715,6 +779,7 @@ $('#q').addEventListener('input', e => { state.q = e.target.value; if (!['board'
 document.addEventListener('input', e => {
   if (e.target.id === 'chat-reply') { chat.draft = e.target.value; return; }
   if (e.target.dataset.dq) { state.dq[e.target.dataset.dq] = e.target.value; return; }   // kept across a background repaint
+  if (e.target.id === 'f-phone' && state.view === 'new' && /^[6-9]\d{9}$/.test(e.target.value.trim())) { knownCustomer(e.target.value.trim()); return; }
   const key = e.target.dataset.tpl; if (!key) return;                       // live preview while the wording is typed
   const lang = state.tplLang[key], saved = wording(key, lang); state.tplDraft[key + lang] = e.target.value;
   $(`[data-tplerr="${key}"]`).textContent = checkWording(key, e.target.value);
@@ -730,7 +795,7 @@ document.addEventListener('change', e => {
   patchStaff(+id, {[field]:value});
 });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob],[data-delopen],[data-delcancel],[data-delsave],[data-dqall],[data-delrm]');
+  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob],[data-delopen],[data-delcancel],[data-delsave],[data-dqall],[data-delrm],[data-greet],[data-bperiod],[data-rperiod]');
   if (!t) return;
   const d = t.dataset;
   if (d.view) { e.preventDefault(); readDraft(); return go(d.view); }
@@ -772,7 +837,7 @@ document.addEventListener('click', async e => {
     return render();
   }
   if (d.recv) {
-    if (!confirm('Has all of this material arrived? Tick "Material received" on each order yourself when it is ready.')) return;
+    if (!confirm('Has all of this material arrived? Tick "Material ready" on each order yourself when it is ready.')) return;
     t.disabled = true; await materialCall('POST', `purchases/${d.recv}/received/`, undefined, 'Marked received.'); return render();
   }
   if (d.cancelpo) {
@@ -851,6 +916,14 @@ document.addEventListener('click', async e => {
     t.disabled = true;
     try { const r = await api('POST', path); DB.templates = r.templates; DB.whatsapp = r.whatsapp; toast(d.wasubmit ? 'Sent to WhatsApp for approval. It usually answers within a few hours.' : 'warefresh' in d ? 'Approvals checked.' : 'Replies are on.'); }
     catch (err) { toast(err.message, true); await refresh(true); }
+    return render();
+  }
+  if (d.bperiod) { try { localStorage.setItem('wsBoardPeriod', d.bperiod); } catch (err) {} return render(); }
+  if (d.rperiod) { state.rperiod = d.rperiod; DB.reports = null; loadReports(); return render(); }
+  if ('greet' in d) {
+    t.disabled = true;
+    try { const r = await api('PUT', 'whatsapp/greetings/', {on:!(DB.whatsapp || {}).greetings_on}); DB.templates = r.templates; DB.whatsapp = r.whatsapp; toast(r.whatsapp.greetings_on ? 'Wishes switched on.' : 'Wishes switched off.'); }
+    catch (err) { toast(firstError(err), true); }
     return render();
   }
   if (d.tpllang) { const [key, lang] = d.tpllang.split(':'); state.tplLang[key] = lang; return render(); }

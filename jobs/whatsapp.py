@@ -30,24 +30,24 @@ from .whatsapp_client import WEBHOOK_SECRET_HEADER, WhatsAppClient, WhatsAppSend
 log = logging.getLogger(__name__)
 
 # The messages sent through the API, and so needing approval.
-TEMPLATE_KEYS = ("thanks", "update", "work", "part")
+TEMPLATE_KEYS = ("thanks", "update", "work", "part", "birthday", "anniversary")
 LANGS = ("en", "hi")
 BLANK = re.compile(r"\{(\w+)\}")
 # What WhatsApp's reviewer sees in place of each blank.
 SAMPLE = {
-    "en": {"name": "Ramesh Gupta", "order": "WS-1043", "status": "Material received", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"],
+    "en": {"name": "Ramesh Gupta", "order": "WS-1043", "status": "Material ready", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"],
            "date": "4 November", "duty": "Deliver and get it signed",
            "orders": "WS-1045 Priya Agarwal; WS-1046 Suresh Kumawat",
            "delivered": "Plywood: Excelent · 12 mm · 7 × 3 ft — 40 of 70 sheets",
            "pending": "Plywood: Excelent · 12 mm · 7 × 3 ft — 30 sheets; Laminate: Liner o/w · 0.92 mm — 50 sheets (on order)"},
-    "hi": {"name": "रमेश गुप्ता", "order": "WS-1043", "status": "माल गोदाम में आ गया", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"],
+    "hi": {"name": "रमेश गुप्ता", "order": "WS-1043", "status": "माल तैयार है", "link": "Ab3dE6gH9jK2mN5p", "shop": SHOP["name"],
            "date": "4 नवंबर", "duty": "डिलीवरी देना और साइन लेना",
            "orders": "WS-1045 प्रिया अग्रवाल; WS-1046 सुरेश कुमावत",
            "delivered": "Plywood: Excelent · 12 mm · 7 × 3 ft — 70 में से 40 sheets",
            "pending": "Plywood: Excelent · 12 mm · 7 × 3 ft — 30 sheets; Laminate: Liner o/w · 0.92 mm — 50 sheets (ऑर्डर पर)"},
 }
 WHAT = {"thanks": "the thank-you message", "update": "an order update", "work": "the daily work message",
-        "part": "the part-delivery message"}
+        "part": "the part-delivery message", "birthday": "a birthday wish", "anniversary": "an anniversary wish"}
 
 # The morning message: a worker sees at most this many orders by number, then "and N more".
 WORK_LIST_MAX = 8
@@ -167,7 +167,7 @@ def submit(actor, key, lang):
     try:
         row.provider_id, _ = client().create_template(
             settings.WHATSAPP_APP_ID, row.element_name, lang, content, example(content, params, lang),
-            vertical=TEMPLATE_DEFAULTS[key]["title"])
+            vertical=TEMPLATE_DEFAULTS[key]["title"], category=TEMPLATE_DEFAULTS[key].get("category", "UTILITY"))
     except WhatsAppSendError as exc:
         log.warning("Template %s could not be submitted: %s", row.element_name, exc)
         row.status, row.reason = WhatsAppTemplate.FAILED, str(exc)[:500]
@@ -218,7 +218,7 @@ def status_view():
             }
     return {"ready": ready(), "can_reply": bool(settings.WHATSAPP_WEBHOOK_SECRET),
             "replies_on": IncomingLink.objects.exists(), "via_assistant": bool(settings.ORDER_STATUS_SECRET),
-            "messages": messages}
+            "greetings_on": services.work_schedule().greetings_on, "messages": messages}
 
 
 # ---------------------------------------------------------------- sending to the customer

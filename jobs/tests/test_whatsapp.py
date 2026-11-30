@@ -24,8 +24,9 @@ class FakeGupshup:
     def __init__(self):
         self.sent, self.submitted, self.listed, self.subscriptions, self.fail = [], [], [], [], None
 
-    def create_template(self, app_id, element_name, language_code, content, example, vertical=""):
-        self.submitted.append({"name": element_name, "lang": language_code, "content": content, "example": example})
+    def create_template(self, app_id, element_name, language_code, content, example, vertical="", category="UTILITY"):
+        self.submitted.append({"name": element_name, "lang": language_code, "content": content, "example": example,
+                               "category": category})
         return f"id-{element_name}", "PENDING"
 
     def list_templates(self, app_id):
@@ -93,7 +94,7 @@ class ApprovalTests(WhatsAppTestCase):
         sent = self.gupshup.submitted[0]
         self.assertEqual(sent["name"], "woodstar_update_en_v1")
         self.assertIn("at {{3}} is now: {{4}}. Track it any time: https://dashboard.example.in/t/{{5}}/ Thank you.", sent["content"])
-        self.assertIn("Namaste Ramesh Gupta, your order WS-1043 at WoodStar Plylam is now: Material received.", sent["example"])
+        self.assertIn("Namaste Ramesh Gupta, your order WS-1043 at WoodStar Plylam is now: Material ready.", sent["example"])
         self.assertIn("https://dashboard.example.in/t/Ab3dE6gH9jK2mN5p/", sent["example"])
         state = res.json()["data"]["whatsapp"]["messages"]["update"]
         self.assertEqual((state["en"]["status"], state["hi"]["status"]), ("pending", "not_submitted"))
@@ -237,7 +238,7 @@ class CustomerWritesInTests(WhatsAppTestCase):
         self.assertEqual(reply["to"], "919829012345")
         self.assertIn("Namaste Rajesh Meena", reply["text"])
         self.assertIn(f"*WS-{job['number']}* — Material ordered ✓", reply["text"])
-        self.assertIn("Next: Material received · promised by Tue, 20 Oct", reply["text"])
+        self.assertIn("Next: Material ready · promised by Tue, 20 Oct", reply["text"])
         self.assertIn(f"https://dashboard.example.in{job['track']}", reply["text"])
         self.assertNotIn("118", reply["text"])                  # never the money
 

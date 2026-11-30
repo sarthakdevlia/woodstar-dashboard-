@@ -8,20 +8,20 @@ from rest_framework.decorators import api_view
 from staff import services as staff_services
 from staff.models import User
 
-from . import chats, material, services, whatsapp
+from . import chats, greetings, material, reports, services, whatsapp
 from .catalog import TEMPLATE_DEFAULTS
 from .models import Job, StageTick
 from .permissions import check_chats
 from .responses import fail, ok
 from .serializers import (
     DutySerializer, JobCreateSerializer, JobUpdateSerializer, MessageSerializer, PurchaseSerializer, ReplySerializer,
-    DeliverySerializer, SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
+    DeliverySerializer, GreetingsSerializer, SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
     WordingSerializer, WorkScheduleSerializer, job_to_dict, me_to_dict, staff_to_dict, worker_to_dict,
 )
 from .stages import STAGE_KEYS, WORKER
 
 # Delivered orders stay on the board for two weeks, then only show with scope=all.
-DELIVERED_VISIBLE_DAYS = 14
+DELIVERED_VISIBLE_DAYS = 31   # enough for Plyboard's "This month"; older ones via "Show them" and Reports
 JOBS_MAX = 500
 STAFF_MAX = 200
 
@@ -32,10 +32,32 @@ def _validated(serializer_class, data, **kwargs):
     return serializer.validated_data
 
 
+@api_view(["GET"])
+def report_summary(request):
+    if not request.user.is_owner:
+        return fail("Reports are for the owner.", code=status.HTTP_403_FORBIDDEN)
+    return ok(reports.summary("month" if request.query_params.get("period") == "month" else "week"))
+
+
+@api_view(["GET"])
+def customer(request, phone):
+    """The dates already known for a phone number, to fill in a new order's form."""
+    return ok(greetings.dates_for(phone))
+
+
+@api_view(["PUT"])
+def whatsapp_greetings(request):
+    greetings.set_on(request.user, _validated(GreetingsSerializer, request.data)["on"])
+    on = services.work_schedule().greetings_on
+    return ok(_whatsapp_state(), "Wishes switched on: they go by themselves on the day." if on else "Wishes switched off.")
+
+
 def _job_detail(request, number):
     job = Job.objects.prefetch_related("ticks", "items__purchase__supplier", "items__delivery_lines",
                                        "deliveries__lines").get(number=number)
-    return job_to_dict(job, request.user, detail=True)
+    data = job_to_dict(job, request.user, detail=True)
+    data["customer"].update(greetings.dates_for(job.customer_phone))   # for the edit form
+    return data
 
 
 def _team():
@@ -89,7 +111,9 @@ def state(request):
 def jobs(request):
     data = _validated(JobCreateSerializer, request.data)
     items = data.pop("items")
+    dates = {k: data.pop(k, None) for k in ("birthday", "anniversary")}
     job = services.create_job(request.user, data, items)
+    greetings.save_customer(job, **dates)
     # The thank-you goes by itself; the order is saved whether or not it could be sent.
     sent, reason = whatsapp.send_thanks(job)
     detail = _job_detail(request, job.number)
@@ -104,7 +128,9 @@ def job(request, number):
     if request.method == "PATCH":
         fields = _validated(JobUpdateSerializer, request.data, partial=True)
         items = fields.pop("items", None)
-        services.update_job(request.user, number, fields, items)
+        dates = {k: fields.pop(k, None) for k in ("birthday", "anniversary")}
+        job = services.update_job(request.user, number, fields, items)
+        greetings.save_customer(job, **dates)
         return ok(_job_detail(request, number), "Saved.")
     return ok(_job_detail(request, number))
 

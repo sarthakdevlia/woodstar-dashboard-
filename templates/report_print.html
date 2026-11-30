@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Report {{ label }}{% endblock %}
+{% block body %}
+<main class="report">
+  <div class="row between noprint" style="margin-bottom:16px"><a class="btn btn--sm" href="/#reports">← Back to Reports</a>
+    <button class="btn btn--gold btn--sm" onclick="window.print()">Print / Save as PDF</button></div>
+  <div class="report__head">{% include "_logo.html" %}<div><h1 class="h1" style="margin:0">Orders delivered · {{ label }}</h1>
+    <p class="sub">{{ orders|length }} order{{ orders|length|pluralize }} · value ₹{{ value|floatformat:"0" }} · made {% now "j M Y, g:i a" %}</p></div></div>
+  <table class="items report__table">
+    <thead><tr>{% for h in header %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="{{ header|length }}" class="muted">No orders were delivered in this period.</td></tr>{% endfor %}</tbody>
+  </table>
+</main>
+{% endblock %}

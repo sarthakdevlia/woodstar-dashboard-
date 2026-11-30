@@ -219,6 +219,39 @@ class WorkSent(models.Model):
         constraints = [models.UniqueConstraint(fields=["day", "user"], name="one_work_message_per_worker_day")]
 
 
+class Customer(models.Model):
+    """A customer, known by their phone number across all their orders: the dates the shop
+    sends wishes on. Name and language follow their latest order."""
+
+    phone = models.CharField(max_length=10, unique=True)
+    name = models.CharField(max_length=120)
+    lang = models.CharField(max_length=2, choices=LANG_CHOICES, default="en")
+    birthday = models.CharField(max_length=5, blank=True)      # "MM-DD", no year
+    anniversary = models.CharField(max_length=5, blank=True)   # "MM-DD"
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "customers"
+
+
+class GreetingSent(models.Model):
+    """A birthday or anniversary wish, at most one per customer, occasion and year."""
+
+    BIRTHDAY, ANNIVERSARY = "birthday", "anniversary"
+    SENT, FAILED = "sent", "failed"
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="greetings")
+    kind = models.CharField(max_length=12, choices=[(BIRTHDAY, "Birthday"), (ANNIVERSARY, "Anniversary")])
+    year = models.PositiveSmallIntegerField()
+    status = models.CharField(max_length=10, choices=[(SENT, "Sent"), (FAILED, "Failed")])
+    detail = models.CharField(max_length=300, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "greetings_sent"
+        constraints = [models.UniqueConstraint(fields=["customer", "kind", "year"], name="one_wish_per_occasion_year")]
+
+
 class WorkSchedule(models.Model):
     """When each worker's work goes to them by itself, from the shop's number. One row; the
     owner sets it on Today's team. `days` holds the weekdays as digits, Monday = 0."""
@@ -226,6 +259,8 @@ class WorkSchedule(models.Model):
     on = models.BooleanField(default=False)
     send_at = models.TimeField(default=time(9, 0))
     days = models.CharField(max_length=7, default="012345")
+    # Birthday and anniversary wishes, at the same morning time, every day of the week.
+    greetings_on = models.BooleanField(default=False)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
 

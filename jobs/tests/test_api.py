@@ -119,11 +119,11 @@ class JobCardTests(ApiTestCase):
         self.assertEqual(res.json()["data"]["advance"], 118400)
         self.assertEqual(res.json()["data"]["log"][-1]["txt"], "Piyush edited advance")
 
-    def test_delivered_cards_leave_the_board_after_two_weeks(self):
+    def test_delivered_cards_leave_the_loaded_list_after_a_month(self):
         number = self.new_job()["number"]
         for stage in ("ordered", "arrived", "dispatch", "delivered"):
             self.assertEqual(self.tick(self.owner, number, stage).status_code, 200)
-        StageTick.objects.filter(stage="delivered").update(done_at=services.timezone.now() - timedelta(days=15))
+        StageTick.objects.filter(stage="delivered").update(done_at=services.timezone.now() - timedelta(days=32))
         client = self.client_for(self.owner)
         self.assertEqual(client.get("/api/v1/state/").json()["data"]["jobs"], [])
         self.assertEqual(len(client.get("/api/v1/state/?scope=all").json()["data"]["jobs"]), 1)
@@ -159,7 +159,7 @@ class StepTests(ApiTestCase):
         self.assertIn("later steps", owner.delete(f"/api/v1/jobs/{self.number}/stages/ordered/").json()["message"])
         res = owner.delete(f"/api/v1/jobs/{self.number}/stages/arrived/")
         self.assertIsNone(res.json()["data"]["stages"]["arrived"])
-        self.assertEqual(res.json()["data"]["log"][-1]["txt"], "Piyush undid Material received")
+        self.assertEqual(res.json()["data"]["log"][-1]["txt"], "Piyush undid Material ready")
 
     def test_a_duty_taken_away_stops_the_ticking(self):
         self.client_for(self.owner).put("/api/v1/roster/", {"user_id": self.ramesh.id, "stage": "ordered", "on": False}, format="json")
@@ -265,7 +265,7 @@ class TrackingTests(ApiTestCase):
             self.assertNotContains(res, money)            # (bare digits would match the logo's outlines)
         self.assertNotContains(res, "9829012345")
         self.tick(self.ramesh, job["number"], "ordered")
-        self.assertContains(self.client.get(job["track"]), "Next: Material received")
+        self.assertContains(self.client.get(job["track"]), "Next: Material ready")
 
     def test_a_guessed_link_finds_nothing(self):
         self.new_job()

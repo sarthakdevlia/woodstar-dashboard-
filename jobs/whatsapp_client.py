@@ -108,21 +108,22 @@ class WhatsAppClient:
 
     # ------------------------------------------------------------ templates
 
-    def create_template(self, app_id, element_name, language_code, content, example, vertical="Order update"):
+    def create_template(self, app_id, element_name, language_code, content, example, vertical="Order update",
+                        category="UTILITY"):
         """Submit a text template for Meta's approval. Returns `(provider_id, status)`;
         the status is PENDING until Meta decides."""
         token = self._app_authorization(app_id)
         data = {
             "elementName": element_name,
             "languageCode": language_code,
-            "category": "UTILITY",
+            "category": category,
             "templateType": "TEXT",
             "vertical": vertical[:180],
             "content": content,
             "example": example,
             "enableSample": "true",
             # An order update is a utility message; do not let it be re-filed as marketing,
-            # which costs more and can be capped.
+            # which costs more and can be capped. A wish is filed as marketing to begin with.
             "allowTemplateCategoryChange": "false",
         }
         try:

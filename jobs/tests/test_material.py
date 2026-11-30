@@ -61,7 +61,7 @@ class MaterialTests(ApiTestCase):
         res = self.client_for(self.salim).post(f"/api/v1/purchases/{po['id']}/received/")
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(Purchase.objects.get().received_by_name, "Salim")
-        # "Material ordered" / "Material received" stay the staff's own ticks
+        # "Material ordered" / "Material ready" stay the staff's own ticks
         self.assertEqual(set(StageTick.objects.filter(job__number=job["number"]).values_list("stage", flat=True)), {"received"})
         self.assertEqual(self.client_for(self.salim).post(f"/api/v1/purchases/{po['id']}/received/").status_code, 403)
 
