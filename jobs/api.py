@@ -15,7 +15,7 @@ from .permissions import check_chats
 from .responses import fail, ok
 from .serializers import (
     DutySerializer, JobCreateSerializer, JobUpdateSerializer, MessageSerializer, PurchaseSerializer, ReplySerializer,
-    CustomerSerializer, DeliverySerializer, GreetingsSerializer, SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
+    CustomerSerializer, DeliveryEditSerializer, DeliverySerializer, GreetingsSerializer, SentSerializer, SourceSerializer, StaffCreateSerializer, StaffUpdateSerializer, SupplierSerializer,
     WordingSerializer, WorkScheduleSerializer, job_to_dict, me_to_dict, staff_to_dict, worker_to_dict,
 )
 from .stages import STAGE_KEYS, WORKER
@@ -173,8 +173,14 @@ def job_deliveries(request, number):
     The delivery is kept whether or not the message could go."""
     data = _validated(DeliverySerializer, request.data)
     delivery = material.record_delivery(request.user, number, data["lines"])
+    return _delivery_saved(request, number, delivery, data["notify"], "Delivery saved.")
+
+
+def _delivery_saved(request, number, delivery, notify, message):
+    """The order as it now stands, saying whether the customer was told on WhatsApp."""
+    asked = notify and delivery is not None
     sent, reason = False, ""
-    if data["notify"]:
+    if asked:
         if not whatsapp.ready():
             reason = "WhatsApp sending is not set up yet."
         else:
@@ -185,12 +191,16 @@ def job_deliveries(request, number):
             except services.Denied as exc:
                 reason = str(exc)
     detail = _job_detail(request, number)
-    detail["notice"] = {"sent": sent, "reason": reason, "asked": data["notify"]}
-    return ok(detail, "Delivery saved.")
+    detail["notice"] = {"sent": sent, "reason": reason, "asked": asked}
+    return ok(detail, message)
 
 
-@api_view(["DELETE"])
+@api_view(["PATCH", "DELETE"])
 def delivery(request, delivery_id):
+    if request.method == "PATCH":  # correct the quantities of a delivery already saved
+        data = _validated(DeliveryEditSerializer, request.data)
+        number, saved = material.edit_delivery(request.user, delivery_id, data["lines"])
+        return _delivery_saved(request, number, saved, data["notify"], "Delivery changed." if saved else "Delivery removed.")
     number = material.remove_delivery(request.user, delivery_id)
     return ok(_job_detail(request, number), "Delivery removed.")
 

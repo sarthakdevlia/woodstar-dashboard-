@@ -1,6 +1,10 @@
 """What the shop sells and how its messages read. Edit these lists to match the shop;
 the browser receives them with the page, so nothing is duplicated there."""
 
+# Units an "Other" item may be counted in: every unit the lists below use, and the ones the
+# shop sells loose goods by. The other categories keep their own fixed unit.
+UNITS = ["pcs", "sheets", "packs", "kg", "litres", "metres", "feet", "sq ft", "rolls", "boxes", "bundles", "sets"]
+
 # `fields` are the details asked for one item of that category, in order.
 CATEGORIES = [
     {"key": "laminate", "label": "Laminate", "fields": ["brand", "thickness", "qty"], "unit": "sheets",
@@ -24,7 +28,7 @@ CATEGORIES = [
     # Anything the shop sells outside the lists above, named by hand. `labels` renames the
     # two details it borrows, on the form only.
     {"key": "other", "label": "Other", "fields": ["brand", "size", "qty"], "unit": "pcs",
-     "labels": {"brand": "Item", "size": "Size / details"}, "brand": [], "size": []},
+     "labels": {"brand": "Item", "size": "Size / details"}, "brand": [], "size": [], "units": UNITS},
 ]
 CATEGORY_BY_KEY = {c["key"]: c for c in CATEGORIES}
 CATEGORY_KEYS = list(CATEGORY_BY_KEY)
@@ -91,6 +95,19 @@ TEMPLATE_DEFAULTS = {
 }
 
 
+def unit_of(item):
+    """What the item is counted in: an "Other" item's own unit, else its category's."""
+    return getattr(item, "unit", "") or CATEGORY_BY_KEY[item.category]["unit"]
+
+
+def clean_unit(category, unit):
+    """The unit to keep for an item: blank unless it is an "Other" item counted in something
+    besides the default."""
+    if category != "other" or unit not in UNITS or unit == CATEGORY_BY_KEY[category]["unit"]:
+        return ""
+    return unit
+
+
 def item_name(item):
     """An item without its quantity: 'Plywood: Austin Marine · 19 mm · 8 × 4 ft'."""
     category = CATEGORY_BY_KEY[item.category]
@@ -104,4 +121,4 @@ def item_line(item):
     category = CATEGORY_BY_KEY[item.category]
     details = [getattr(item, f) for f in category["fields"] if f != "qty"]
     named = "" if category["key"] == "other" else f"{category['label']}: "      # an "other" item is named by its own first detail
-    return f"{named}{' · '.join(d for d in details if d)} × {item.qty} {category['unit']}"
+    return f"{named}{' · '.join(d for d in details if d)} × {item.qty} {unit_of(item)}"

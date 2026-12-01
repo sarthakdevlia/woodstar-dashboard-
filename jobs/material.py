@@ -12,7 +12,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .catalog import CATEGORY_BY_KEY, item_line, item_name
+from .catalog import CATEGORY_BY_KEY, item_line, item_name, unit_of
 from .models import AuditEntry, Delivery, DeliveryLine, Job, JobItem, Purchase, Supplier
 from .permissions import check_delivery, check_material
 from .services import Denied, duties_of
@@ -66,8 +66,7 @@ def delivered_of(item):
     return sum(line.qty for line in item.delivery_lines.all())
 
 
-def _unit(item):
-    return CATEGORY_BY_KEY[item.category]["unit"]
+_unit = unit_of
 
 
 @transaction.atomic
@@ -99,15 +98,63 @@ def record_delivery(user, job_number, lines):
     return delivery
 
 
+def _when(delivery):
+    when = timezone.localtime(delivery.at)
+    return f"{when.day} {when:%b}, {when:%I:%M %p}"
+
+
+@transaction.atomic
+def edit_delivery(user, delivery_id, lines):
+    """Correct a delivery already saved: `lines` is [{"item_id", "qty"}], the new quantity of
+    each item in this delivery (0 takes it off). Anyone who may record a delivery may correct
+    one. Returns (order number, the delivery, or None when nothing was left on it)."""
+    reason = check_delivery(user.is_owner, duties_of(user))
+    if reason:
+        raise Denied(reason)
+    found = Delivery.objects.filter(pk=delivery_id).values_list("job_id", flat=True).first()
+    if found is None:
+        raise Denied("That delivery is no longer there. Refresh and try again.")
+    job = Job.objects.select_for_update().get(pk=found)
+    delivery = Delivery.objects.get(pk=delivery_id)
+    items = {item.id: item for item in job.items.prefetch_related("delivery_lines")}
+    mine = {line.item_id: line for line in delivery.lines.all()}
+    said = []
+    for line in lines:
+        item = items.get(line["item_id"])
+        if item is None:
+            raise Denied("Some of those items are no longer on the order. Refresh and try again.")
+        had = mine[item.id].qty if item.id in mine else 0
+        if line["qty"] == had:
+            continue
+        most = item.qty - delivered_of(item) + had
+        if line["qty"] > most:
+            raise Denied(f"At most {most} {_unit(item)} of {item_name(item)} can be in this delivery.")
+        if item.id in mine and line["qty"]:
+            mine[item.id].qty = line["qty"]
+            mine[item.id].save(update_fields=["qty"])
+        elif item.id in mine:
+            mine.pop(item.id).delete()
+        else:
+            mine[item.id] = DeliveryLine.objects.create(delivery=delivery, item=item, qty=line["qty"])
+        said.append(f"{item_name(item)} {had} → {line['qty']} {_unit(item)}")
+    if not said:
+        raise Denied("Nothing was changed.")
+    detail = f"changed the delivery of {_when(delivery)}: " + "; ".join(said)
+    AuditEntry.objects.create(job=job, actor=user, actor_name=user.name, action=AuditEntry.MATERIAL, detail=detail[:255])
+    if not mine:  # every quantity set to 0: there is no delivery left
+        delivery.delete()
+        return job.number, None
+    return job.number, delivery
+
+
 @transaction.atomic
 def remove_delivery(user, delivery_id):
     """Take back a delivery recorded by mistake. Returns its order's number."""
     if not user.is_owner:
         raise Denied("Only the owner can remove a delivery.")
     delivery = Delivery.objects.select_related("job").get(pk=delivery_id)
-    when = timezone.localtime(delivery.at)
     AuditEntry.objects.create(job=delivery.job, actor=user, actor_name=user.name, action=AuditEntry.MATERIAL,
-                              detail=f"removed the delivery of {when.day} {when:%b}, {when:%I:%M %p}")
+                              detail=f"removed the delivery of {_when(delivery)}")
     number = delivery.job.number
     delivery.delete()
     return number

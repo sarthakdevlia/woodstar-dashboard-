@@ -1,7 +1,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from .catalog import CATEGORY_BY_KEY, CATEGORY_KEYS
+from .catalog import CATEGORY_BY_KEY, CATEGORY_KEYS, UNITS, unit_of
 from .models import Job, JobItem
 from .services import audit_text
 from .stages import LANG_CHOICES, ROLE_CHOICES, STAGE_KEYS
@@ -18,6 +18,7 @@ class ItemSerializer(serializers.Serializer):
     size = serializers.CharField(max_length=60, required=False, allow_blank=True)
     pack = serializers.CharField(max_length=60, required=False, allow_blank=True)
     qty = serializers.IntegerField(min_value=1, max_value=100000)
+    unit = serializers.ChoiceField(choices=UNITS, required=False, allow_blank=True)  # "Other" items only
     # Known when the order is taken: already in the godown, or to be bought. Blank: not checked.
     source = serializers.ChoiceField(choices=[c for c, _ in JobItem.SOURCE_CHOICES], required=False, allow_blank=True)
 
@@ -110,7 +111,7 @@ def job_to_dict(job, user, detail=False):
         "notes": job.notes,
         "lang": job.lang,
         "items": [
-            {"id": i.id, "cat": i.category, "qty": i.qty, "source": i.source, "purchase": _purchase_of(i),
+            {"id": i.id, "cat": i.category, "qty": i.qty, "unit": unit_of(i), "source": i.source, "purchase": _purchase_of(i),
              "delivered": sum(line.qty for line in i.delivery_lines.all()),
              **{f: getattr(i, f) for f in CATEGORY_BY_KEY[i.category]["fields"] if f != "qty"}}
             for i in job.items.all()
@@ -169,6 +170,11 @@ class DeliveryLineSerializer(serializers.Serializer):
 class DeliverySerializer(serializers.Serializer):
     lines = DeliveryLineSerializer(many=True, allow_empty=False, max_length=50)
     notify = serializers.BooleanField(default=True)
+
+
+class DeliveryEditSerializer(DeliverySerializer):
+    # a correction does not message the customer again unless asked
+    notify = serializers.BooleanField(default=False)
 
 
 class SourceSerializer(serializers.Serializer):

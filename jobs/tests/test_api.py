@@ -86,7 +86,7 @@ class JobCardTests(ApiTestCase):
         self.assertIsNone(job["stages"]["ordered"])
         self.assertEqual(job["amount"], 118400)
         # only the details that category asks for are kept
-        self.assertEqual(job["items"][0], {"id": job["items"][0]["id"], "cat": "ply", "qty": 24, "source": "", "purchase": None, "delivered": 0,
+        self.assertEqual(job["items"][0], {"id": job["items"][0]["id"], "cat": "ply", "qty": 24, "unit": "sheets", "source": "", "purchase": None, "delivered": 0,
                                            "brand": "Austin Marine", "thickness": "19 mm", "size": "8 × 4 ft"})
         self.assertEqual(self.new_job()["no"], "WS-1002")
 

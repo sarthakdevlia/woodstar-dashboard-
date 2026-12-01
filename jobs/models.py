@@ -113,6 +113,8 @@ class JobItem(models.Model):
     size = models.CharField(max_length=60, blank=True)
     pack = models.CharField(max_length=60, blank=True)
     qty = models.PositiveIntegerField()
+    # What an "Other" item is counted in (kg, metres, …). Blank: its category's own unit.
+    unit = models.CharField(max_length=20, blank=True)
     position = models.PositiveSmallIntegerField(default=0)
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default=UNCHECKED, blank=True)
     # The purchase bringing it in, once one has been placed. Only for items from a supplier.

@@ -98,13 +98,14 @@ function customerMessage(j){
 /* An order going out in parts: some items handed over, the Delivered step not yet ticked. */
 const canDeliver = () => isOwner() || myDuties().some(k => k === 'dispatch' || k === 'delivered');
 const leftOf = i => i.qty - (i.delivered || 0);
+const unitOf = i => i.unit || cat(i.cat).unit;                 // an "Other" item carries its own unit
 const partOf = j => { const gone = j.items.reduce((n, i) => n + (i.delivered || 0), 0), all = j.items.reduce((n, i) => n + i.qty, 0);
   return gone && gone < all && !j.stages.delivered; };
 function partSaid(j, hi){                                     // the same words the server sends (material.part_delivered)
   if (!partOf(j)) return '';
   const listed = parts => parts.slice(0, 5).join('; ') + (parts.length > 5 ? (hi ? ` और ${parts.length - 5} और` : ` and ${parts.length - 5} more`) : '');
   const onOrder = i => i.source === 'supplier' && !(i.purchase && i.purchase.status === 'received');
-  const unit = i => cat(i.cat).unit;
+  const unit = unitOf;
   const gone = listed(j.items.filter(i => i.delivered).map(i => hi ? `${itemName(i)} — ${i.qty} में से ${i.delivered} ${unit(i)}` : `${itemName(i)} — ${i.delivered} of ${i.qty} ${unit(i)}`));
   const left = listed(j.items.filter(i => leftOf(i) > 0).map(i => `${itemName(i)} — ${leftOf(i)} ${unit(i)}` + (onOrder(i) ? (hi ? ' (ऑर्डर पर)' : ' (on order)') : '')));
   return hi ? `आंशिक डिलीवरी। अब तक पहुँचा: ${gone}। बाकी: ${left}` : `Partly delivered. Delivered so far: ${gone}. Still to come: ${left}`;
@@ -416,10 +417,10 @@ function viewJob(){
   const rows = j.items.map(i => { const c = cat(i.cat), [tone, said] = itemState(i);
     const marks = materialAllowed() && !i.purchase ? `<span class="srcbtns">${SOURCES.filter(([k]) => k && k !== i.source).map(([k, t]) => `<button class="btn btn--sm" data-src="${i.id}:${k}">${t}</button>`).join('')}</span>` : '';
     const gone = !i.delivered ? '' : i.delivered >= i.qty ? '<div class="pill ok" style="margin-top:4px">All delivered ✓</div>' : `<div class="pill warn" style="margin-top:4px">${i.delivered} of ${i.qty} delivered</div>`;
-    return `<tr><td>${c.label}</td><td>${esc(i.brand || '—')}</td><td>${esc(i.thickness || '—')}</td><td>${esc(i.size || i.pack || '—')}</td><td class="mono"><b>${i.qty}</b> ${c.unit}${gone}</td><td><span class="pill ${tone}">${esc(said)}</span>${marks}</td></tr>`; }).join('');
-  const someLeft = j.items.some(i => leftOf(i) > 0), unitOf = i => cat(i.cat).unit;
+    return `<tr><td>${c.label}</td><td>${esc(i.brand || '—')}</td><td>${esc(i.thickness || '—')}</td><td>${esc(i.size || i.pack || '—')}</td><td class="mono"><b>${i.qty}</b> ${unitOf(i)}${gone}</td><td><span class="pill ${tone}">${esc(said)}</span>${marks}</td></tr>`; }).join('');
+  const someLeft = j.items.some(i => leftOf(i) > 0);
   const deliveries = (j.deliveries || []).slice().reverse().map(dv => `<li><span><b>${esc(when(dv.at))}</b> · ${esc(dv.by)}<br>${dv.lines.map(l => { const it = j.items.find(i => i.id === l.item_id); return it ? `${esc(itemName(it))} — ${l.qty} ${unitOf(it)}` : ''; }).filter(Boolean).join('<br>')}</span>
-      ${isOwner() ? `<button class="btn btn--sm btn--ghost" data-delrm="${dv.id}">Remove</button>` : ''}</li>`).join('');
+      <span class="row" style="gap:6px;flex-wrap:nowrap">${canDeliver() ? `<button class="btn btn--sm" data-deledit="${dv.id}">Edit</button>` : ''}${isOwner() ? `<button class="btn btn--sm btn--ghost" data-delrm="${dv.id}">Remove</button>` : ''}</span></li>`).join('');
   return `<div class="row between"><div><p class="tag" style="margin:0"><a href="#list" data-view="list" style="text-decoration:none">← Orders</a></p>
       <h1 class="h1">${j.no} · ${esc(j.customer.name)} ${partPill(j)}</h1><p class="sub">Received ${when(j.createdAt)} · ${esc(j.mode)} · promised ${new Date(j.due).toLocaleDateString('en-IN', {weekday:'short', day:'numeric', month:'short'})}</p></div>
     <div class="row">${waButton(j)}${canEdit() ? `<button class="btn" data-editjob="${j.no}">Edit order</button>` : ''}<button class="btn" data-print="${j.no}">Print order</button><a class="btn" href="${esc(j.track)}" target="_blank" rel="noopener">See what the customer sees</a></div></div>
@@ -444,15 +445,19 @@ function viewJob(){
   ${state.deliver === j.no ? deliverBox(j) : ''}`;
 }
 function deliverBox(j){
-  const open = j.items.filter(i => leftOf(i) > 0);
-  return `<div class="dlg" data-delcancel><div class="dlg__box" role="dialog" aria-label="Record delivery">
-    <div class="row between"><div><b style="font-size:17px">Record delivery · ${j.no}</b><div class="muted">${esc(j.customer.name)} — how many of each item are going now?</div></div><button class="x" data-delcancel aria-label="Close">×</button></div>
-    <div style="overflow-x:auto;margin-top:12px"><table class="items"><thead><tr><th>Item</th><th>Ordered</th><th>Delivered so far</th><th>Going now</th></tr></thead><tbody>
-    ${open.map(i => `<tr><td>${esc(itemName(i))}</td><td class="mono">${i.qty} ${cat(i.cat).unit}</td><td class="mono">${i.delivered || 0}</td>
-      <td><span class="qty"><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" data-dq="${i.id}" value="${esc(state.dq[i.id] ?? '')}" placeholder="0" style="width:84px"><span>of ${leftOf(i)}</span></span> <button class="btn btn--sm btn--ghost" data-dqall="${i.id}:${leftOf(i)}">All</button></td></tr>`).join('')}
+  const dv = state.deliverEdit ? (j.deliveries || []).find(x => x.id === state.deliverEdit) : null;
+  if (state.deliverEdit && !dv) return '';                       // removed meanwhile
+  const had = i => { const l = dv && dv.lines.find(x => x.item_id === i.id); return l ? l.qty : 0; };
+  const most = i => leftOf(i) + had(i);                          // what is left, plus what this delivery already took
+  const rows = j.items.filter(i => most(i) > 0);
+  return `<div class="dlg" data-delcancel><div class="dlg__box" role="dialog" aria-label="${dv ? 'Change delivery' : 'Record delivery'}">
+    <div class="row between"><div><b style="font-size:17px">${dv ? `Change the delivery of ${esc(when(dv.at))}` : 'Record delivery'} · ${j.no}</b><div class="muted">${esc(j.customer.name)} — ${dv ? `correct how many of each item went in this delivery. 0 takes an item off it.` : 'how many of each item are going now?'}</div></div><button class="x" data-delcancel aria-label="Close">×</button></div>
+    <div style="overflow-x:auto;margin-top:12px"><table class="items"><thead><tr><th>Item</th><th>Ordered</th><th>Delivered so far</th><th>${dv ? 'In this delivery' : 'Going now'}</th></tr></thead><tbody>
+    ${rows.map(i => `<tr><td>${esc(itemName(i))}</td><td class="mono">${i.qty} ${unitOf(i)}</td><td class="mono">${i.delivered || 0}</td>
+      <td><span class="qty"><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" data-dq="${i.id}" data-had="${had(i)}" value="${esc(state.dq[i.id] ?? '')}" placeholder="0" style="width:84px"><span>of ${most(i)}</span></span> <button class="btn btn--sm btn--ghost" data-dqall="${i.id}:${most(i)}">All</button></td></tr>`).join('')}
     </tbody></table></div>
-    <label class="row" style="margin-top:14px;gap:8px;font-weight:600"><input type="checkbox" id="dq-notify" ${waReady() ? 'checked' : 'disabled'}> Send the customer a WhatsApp message${waReady() ? '' : " (the shop's number is not connected)"}</label>
-    <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn" data-delcancel>Cancel</button><button class="btn btn--gold" data-delsave="${j.no}">Save delivery</button></div>
+    <label class="row" style="margin-top:14px;gap:8px;font-weight:600"><input type="checkbox" id="dq-notify" ${!waReady() ? 'disabled' : dv ? '' : 'checked'}> ${dv ? 'Send the customer the corrected figures on WhatsApp' : 'Send the customer a WhatsApp message'}${waReady() ? '' : " (the shop's number is not connected)"}</label>
+    <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn" data-delcancel>Cancel</button><button class="btn btn--gold" data-delsave="${j.no}">${dv ? 'Save changes' : 'Save delivery'}</button></div>
   </div></div>`;
 }
 
@@ -493,7 +498,9 @@ function viewNew(){
       <div style="grid-column:2/-1;align-self:center">${esc(itemLine(it))} <span class="muted" style="font-size:12.5px">· on ${esc(it.locked)} with the supplier, so it cannot be changed here. Cancel that purchase to change it.</span></div></div>`;
     return `<div class="line" data-line="${i}"><div class="cat">${c.label}<small>${c.fields.map(f => fieldLabel(c, f)).join(', ')}</small></div>
       ${c.fields.map(f => f === 'qty'
-        ? `<label>Quantity<span class="qty"><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" data-f="qty" value="${esc(it.qty || '')}" placeholder="0"><span>${c.unit}</span></span></label>`
+        ? `<label>Quantity<span class="qty"><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" data-f="qty" value="${esc(it.qty || '')}" placeholder="0">${c.units
+            ? `<select data-f="unit" aria-label="Unit" style="width:auto;padding-left:8px;padding-right:24px">${c.units.map(u => `<option ${u === unitOf(it) ? 'selected' : ''}>${u}</option>`).join('')}</select>`
+            : `<span>${c.unit}</span>`}</span></label>`
         : `<label>${fieldLabel(c, f)}<input list="dl-${c.key}-${f}" data-f="${f}" value="${esc(it[f] || '')}" placeholder="${(c[f] || []).length ? 'Choose or type' : 'Type it in'}" maxlength="60"><datalist id="dl-${c.key}-${f}">${(c[f] || []).map(b => `<option value="${esc(b)}">`).join('')}</datalist></label>`
       ).join('')}
       ${'<span></span>'.repeat(Math.max(0, 4 - c.fields.length))}
@@ -543,7 +550,7 @@ async function createJob(btn){
     : d.items.some(i => i.cat === 'other' && !(i.brand || '').trim()) ? 'Give every "Other" item a name.' : '');
   if (bad) return toast('Check the highlighted fields.', true);
   const body = {customer_name:d.name.trim(), customer_phone:d.phone.trim(), site:d.site.trim(), contractor:d.contractor.trim(), mode:d.mode, lang:d.lang, due:d.due, notes:d.notes.trim(),
-    items:d.items.map(i => { const o = {category:i.cat, source:i.source || ''}; if (i.id) o.id = i.id; cat(i.cat).fields.forEach(f => o[f] = f === 'qty' ? Math.round(+i.qty) : (i[f] || '').trim()); return o; })};
+    items:d.items.map(i => { const o = {category:i.cat, source:i.source || ''}; if (i.id) o.id = i.id; cat(i.cat).fields.forEach(f => o[f] = f === 'qty' ? Math.round(+i.qty) : (i[f] || '').trim()); if (cat(i.cat).units) o.unit = unitOf(i); return o; })};
   if (isOwner()) { body.amount = +d.amount || 0; body.advance = +d.advance || 0; }
   for (const [k, field] of [['bday', 'birthday'], ['anniv', 'anniversary']]) {        // both parts, or neither
     const [m, dd] = (d[k] || '').split('-'), half = !!m !== !!dd;
@@ -576,7 +583,7 @@ function itemName(i){
 }
 function itemLine(i){
   const c = cat(i.cat), details = c.fields.filter(f => f !== 'qty').map(f => i[f]).filter(Boolean);
-  return `${i.cat === 'other' ? '' : c.label + ': '}${details.join(' · ')} × ${i.qty} ${c.unit}`;
+  return `${i.cat === 'other' ? '' : c.label + ': '}${details.join(' · ')} × ${i.qty} ${unitOf(i)}`;
 }
 function itemState(i){
   const p = i.purchase;
@@ -806,7 +813,7 @@ function printJob(no){
   $('#print').innerHTML = `<div class="pc"><div style="display:flex;justify-content:space-between"><div><h2>${esc(SHOP.name)}</h2><div>${esc(SHOP.address)} · ${esc(SHOP.phone)}</div></div><div style="text-align:right"><h2>${j.no}</h2><div>${new Date(j.createdAt).toLocaleDateString('en-IN')}</div></div></div>
     <p><b>Customer:</b> ${esc(j.customer.name)} · ${phoneFmt(j.customer.phone)}<br><b>Site:</b> ${esc(j.site || '—')} · <b>${esc(j.mode)}</b> · promised ${new Date(j.due).toLocaleDateString('en-IN')}</p>
     <table style="width:100%;border-collapse:collapse"><tr><th>Category</th><th>Brand</th><th>Thickness</th><th>Size / pack</th><th>Qty</th></tr>
-    ${j.items.map(i => `<tr><td>${cat(i.cat).label}</td><td>${esc(i.brand || '—')}</td><td>${esc(i.thickness || '—')}</td><td>${esc(i.size || i.pack || '—')}</td><td>${i.qty} ${cat(i.cat).unit}</td></tr>`).join('')}</table>
+    ${j.items.map(i => `<tr><td>${cat(i.cat).label}</td><td>${esc(i.brand || '—')}</td><td>${esc(i.thickness || '—')}</td><td>${esc(i.size || i.pack || '—')}</td><td>${i.qty} ${unitOf(i)}</td></tr>`).join('')}</table>
     ${j.notes ? `<p><b>Notes:</b> ${esc(j.notes)}</p>` : ''}
     <table style="width:100%;border-collapse:collapse;margin-top:10px"><tr>${STAGES.map(s => `<th>${s.label}</th>`).join('')}</tr><tr>${STAGES.map(s => `<td style="height:34px">${j.stages[s.key] ? '✓ ' + esc(j.stages[s.key].by) : ''}</td>`).join('')}</tr></table>
     <p style="margin-top:10px">Track your order: ${esc(trackUrl(j))}</p></div>`;
@@ -856,25 +863,34 @@ document.addEventListener('change', e => {
   patchStaff(+id, {[field]:value});
 });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob],[data-delopen],[data-delcancel],[data-delsave],[data-dqall],[data-delrm],[data-greet],[data-bperiod],[data-rperiod],[data-bscope],[data-older],[data-cust],[data-custedit],[data-custsave],[data-custnew]');
+  const t = e.target.closest('[data-view],[data-open],[data-tick],[data-add],[data-additem],[data-chat],[data-chatback],[data-chatsend],[data-chatorder],[data-remove],[data-create],[data-clear],[data-print],[data-all],[data-pay],[data-duty],[data-sentone],[data-tpllang],[data-blank],[data-tplsave],[data-tplreset],[data-wasend],[data-wasubmit],[data-warefresh],[data-wareplies],[data-staffadd],[data-staffpass],[data-staffactive],[data-mattab],[data-src],[data-place],[data-recv],[data-cancelpo],[data-supadd],[data-supsave],[data-autoon],[data-autoday],[data-deljob],[data-editjob],[data-delopen],[data-deledit],[data-delcancel],[data-delsave],[data-dqall],[data-delrm],[data-greet],[data-bperiod],[data-rperiod],[data-bscope],[data-older],[data-cust],[data-custedit],[data-custsave],[data-custnew]');
   if (!t) return;
   const d = t.dataset;
   if (d.view) { e.preventDefault(); readDraft(); return go(d.view); }
   if ('autoon' in d) return saveAuto({on:!DB.auto.on});
   if (d.autoday) { const n = +d.autoday, days = DB.auto.days.includes(n) ? DB.auto.days.filter(x => x !== n) : [...DB.auto.days, n].sort(); return saveAuto({days}); }
   if (d.mattab) { e.preventDefault(); state.matTab = d.mattab; state.placed = null; return render(); }
-  if ('delopen' in d) { state.deliver = currentJob().no; state.dq = {}; return render(); }
-  if ('delcancel' in d) { if (e.target !== t) return; state.deliver = null; return render(); }   // a click inside the box is not a click on its backdrop
+  if ('delopen' in d) { state.deliver = currentJob().no; state.deliverEdit = null; state.dq = {}; return render(); }
+  if (d.deledit) {                                                // reopen a saved delivery with its own quantities
+    const j = currentJob(), dv = (j.deliveries || []).find(x => x.id === +d.deledit); if (!dv) return;
+    state.deliver = j.no; state.deliverEdit = dv.id; state.dq = Object.fromEntries(dv.lines.map(l => [l.item_id, String(l.qty)]));
+    return render();
+  }
+  if ('delcancel' in d) { if (e.target !== t) return; state.deliver = state.deliverEdit = null; return render(); }   // a click inside the box is not a click on its backdrop
   if (d.dqall) { const [id, n] = d.dqall.split(':'); $(`[data-dq="${id}"]`).value = state.dq[id] = n; return; }
   if (d.delsave) {
-    const lines = [...document.querySelectorAll('[data-dq]')].map(inp => ({item_id:+inp.dataset.dq, qty:Math.max(0, Math.round(+inp.value || 0))})).filter(l => l.qty);
-    if (!lines.length) return toast('Enter how many of each item are going now.', true);
+    const editing = state.deliverEdit, notify = !!($('#dq-notify') || {}).checked;
+    const all = [...document.querySelectorAll('[data-dq]')].map(inp => ({item_id:+inp.dataset.dq, qty:Math.max(0, Math.round(+inp.value || 0)), had:+inp.dataset.had || 0}));
+    const lines = editing ? all.filter(l => l.qty !== l.had) : all.filter(l => l.qty);
+    if (!lines.length) return toast(editing ? 'Nothing was changed.' : 'Enter how many of each item are going now.', true);
+    if (editing && !all.some(l => l.qty) && !confirm('Every quantity is 0, so this delivery will be removed. Go ahead?')) return;
     t.disabled = true;
     try {
-      const j = await api('POST', `jobs/${d.delsave.replace(/\D/g, '')}/deliveries/`, {lines, notify:!!($('#dq-notify') || {}).checked});
-      takeJob(j); state.deliver = null;
-      const n = j.notice || {};
-      toast(!n.asked ? 'Delivery saved.' : n.sent ? `Delivery saved — ${j.customer.name} told on WhatsApp.` : `Delivery saved. WhatsApp not sent: ${n.reason}`, n.asked && !n.sent);
+      const body = {lines:lines.map(({item_id, qty}) => ({item_id, qty})), notify};
+      const j = editing ? await api('PATCH', `deliveries/${editing}/`, body) : await api('POST', `jobs/${d.delsave.replace(/\D/g, '')}/deliveries/`, body);
+      takeJob(j); state.deliver = state.deliverEdit = null;
+      const n = j.notice || {}, done = !editing ? 'Delivery saved' : (j.deliveries || []).some(x => x.id === editing) ? 'Delivery changed' : 'Delivery removed';
+      toast(!n.asked ? `${done}.` : n.sent ? `${done} — ${j.customer.name} told on WhatsApp.` : `${done}. WhatsApp not sent: ${n.reason}`, n.asked && !n.sent);
       render(); refresh(true);
     } catch (err) { t.disabled = false; toast(firstError(err), true); }
     return;

@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
-from .catalog import CATEGORY_BY_KEY, TEMPLATE_DEFAULTS
+from .catalog import CATEGORY_BY_KEY, TEMPLATE_DEFAULTS, clean_unit
 from .models import (AuditEntry, DailyWork, DeletedOrder, Duty, Job, JobItem, MessageWording, Purchase, RosterDay,
                      StageTick, WorkSchedule, WorkSent)
 from .permissions import check_create, check_edit, check_tick
@@ -196,6 +196,7 @@ def _clean_item(raw, position):
     fields = CATEGORY_BY_KEY[raw["category"]]["fields"]
     return JobItem(
         category=raw["category"], qty=raw["qty"], position=position, source=raw.get("source") or JobItem.UNCHECKED,
+        unit=clean_unit(raw["category"], raw.get("unit") or ""),
         **{f: (raw.get(f) or "").strip() for f in ("brand", "thickness", "size", "pack") if f in fields},
     )
 
@@ -227,7 +228,7 @@ def create_job(user, fields, items):
 
 EDIT_NAMES = {"customer_name": "customer name", "customer_phone": "phone", "contractor": "carpenter",
               "mode": "pickup or delivery", "due": "promised date", "lang": "language", "amount": "order value"}
-DETAILS = ("brand", "thickness", "size", "pack", "qty")
+DETAILS = ("brand", "thickness", "size", "pack", "qty", "unit")
 
 
 @transaction.atomic
